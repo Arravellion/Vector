@@ -1,0 +1,148 @@
+use windows_sys::Win32::UI::Controls::WM_MOUSELEAVE;
+impl App {
+    fn viewport(&self) -> View {
+        View {
+            settings: self.settings_open,
+            page: self.page,
+            rows: self.visible_rows,
+            query: !self.query.is_empty(),
+            clear: !self.only && self.h.0.iter().any(|c| !c.pin),
+        }
+    }
+    unsafe fn redraw_hit(&self, w: HWND, h: Hit) {
+        if !h.clickable() {
+            return;
+        }
+        let Area(x, y, dx, dy) = h.area(self.page);
+        let rect = if let Some(j) = h.row() {
+            let t = 136 + 60 * j as i32;
+            RECT {
+                left: 14,
+                top: t,
+                right: 446,
+                bottom: t + 59,
+            }
+        } else {
+            RECT {
+                left: x,
+                top: y,
+                right: x + dx,
+                bottom: y + dy,
+            }
+        };
+        InvalidateRect(w, &rect, 0);
+    }
+    unsafe fn hover(&mut self, w: HWND, h: Hit) {
+        if self.pointer.hot != h {
+            self.redraw_hit(w, self.pointer.hot);
+            self.pointer.hot = h;
+            self.redraw_hit(w, h)
+        }
+    }
+    unsafe fn pointer_event(&mut self, w: HWND, m: u32, l: isize) {
+        match m {
+            WM_MOUSELEAVE => {
+                self.pointer.tracking = false;
+                self.hover(w, Hit::None);
+                return;
+            }
+            WM_CAPTURECHANGED | WM_CANCELMODE => {
+                self.pointer.pressed = Hit::None;
+                if m == WM_CANCELMODE && GetCapture() == w {
+                    ReleaseCapture();
+                }
+                self.hover(w, Hit::None);
+                return;
+            }
+            _ => {}
+        }
+        let x = l as i16 as i32;
+        let y = (l >> 16) as i16 as i32;
+        let h = self.viewport().hit(x, y);
+        if m == WM_MOUSEMOVE && !self.pointer.tracking {
+            let mut t = TRACKMOUSEEVENT {
+                cbSize: size_of::<TRACKMOUSEEVENT>() as _,
+                dwFlags: TME_LEAVE,
+                hwndTrack: w,
+                dwHoverTime: 0,
+            };
+            self.pointer.tracking = TrackMouseEvent(&mut t) != 0;
+        }
+        let hot = if self.pointer.pressed.clickable() && self.pointer.pressed != h {
+            Hit::None
+        } else {
+            h
+        };
+        if self.pointer.hot != hot || m == WM_MOUSEMOVE {
+            SetCursor(LoadCursorW(
+                nil(),
+                if hot.clickable() { IDC_HAND } else { IDC_ARROW },
+            ));
+        }
+        self.hover(w, hot);
+        if m == WM_MOUSEMOVE {
+            return;
+        }
+        if m == WM_LBUTTONDOWN {
+            if h.clickable() {
+                self.pointer.pressed = h;
+                SetCapture(w);
+                self.redraw_hit(w, h)
+            }
+            return;
+        }
+        let clicked = self.pointer.release(h);
+        if GetCapture() == w {
+            ReleaseCapture();
+        }
+        if !clicked.clickable() {
+            self.redraw_hit(w, h);
+            return;
+        }
+        match clicked {
+            Hit::Pause => self.act(w, 6),
+            Hit::Close => self.act(w, 8),
+            Hit::Settings => self.settings(true),
+            Hit::Back => self.settings(false),
+            Hit::ResetQuery => {
+                self.query.clear();
+                self.pos = 0;
+                self.clamp()
+            }
+            Hit::History | Hit::Pinned => {
+                if (clicked == Hit::Pinned) != self.only {
+                    self.act(w, 7)
+                }
+            }
+            Hit::Clear => self.act(w, 4),
+            Hit::Tab(i) => {
+                self.page = i;
+                self.cursor = if i == 4 { 4 } else { 0 };
+                self.ask = None;
+                self.status = "";
+            }
+            Hit::Setting(i) => {
+                self.cursor = i;
+                self.change(w, menu_items(self.page)[i])
+            }
+            Hit::Pin(i) | Hit::Delete(i) | Hit::Paste(i) => {
+                self.pos = self.top + i;
+                self.act(
+                    w,
+                    match clicked {
+                        Hit::Pin(_) => 3,
+                        Hit::Delete(_) => 5,
+                        _ => 1,
+                    },
+                );
+            }
+            _ => {}
+        }
+        self.pointer.hot = if IsWindowVisible(w) != 0 {
+            self.viewport().hit(x, y)
+        } else {
+            Hit::None
+        };
+        InvalidateRect(w, nil(), 0);
+    }
+}

@@ -1,0 +1,100 @@
+use super::*;
+use std::cell::Cell;
+use std::sync::mpsc;
+use std::thread;
+thread_local! {
+ static DEST:Cell<HWND>=const{Cell::new(nil())};
+ static KEY:Cell<VState>=const{Cell::new(VState::Idle)};
+ static WORKER:Cell<Option<(HHOOK,u32)>>=const{Cell::new(None)};
+}
+// Pair an unassigned virtual key with Win so releasing Win alone does not open Start.
+unsafe fn mask_start() {
+    let mut pair: [INPUT; 2] = zeroed();
+    for input in &mut pair {
+        input.r#type = INPUT_KEYBOARD;
+        input.Anonymous.ki.wVk = 0xe8;
+    }
+    pair[1].Anonymous.ki.dwFlags = KEYEVENTF_KEYUP;
+    SendInput(2, pair.as_ptr(), size_of::<INPUT>() as i32);
+}
+unsafe extern "system" fn callback(code: i32, msg: usize, data: isize) -> isize {
+    if code == HC_ACTION as i32 && data != 0 {
+        let k = &*(data as *const KBDLLHOOKSTRUCT);
+        if k.vkCode == VK_V as u32
+            && matches!(
+                msg as u32,
+                WM_KEYDOWN | WM_SYSKEYDOWN | WM_KEYUP | WM_SYSKEYUP
+            )
+        {
+            let press = matches!(msg as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
+            let mut state = KEY.get();
+            let injected = k.flags & LLKHF_INJECTED != 0;
+            let win = press && !injected && (down(VK_LWIN) || down(VK_RWIN));
+            let extra = win && (down(VK_CONTROL) || down(VK_MENU) || down(VK_SHIFT));
+            let action = state.route(press, win, extra, injected);
+            KEY.set(state);
+            match action {
+                Route::Suppress => return 1,
+                Route::Open => {
+                    // The Windows panel must never receive V after Relay accepted it.
+                    let queued = PostMessageW(DEST.get(), WIN_V, 0, 0) != 0;
+                    let (next, consume) = VState::delivery(queued);
+                    KEY.set(next);
+                    if consume {
+                        mask_start();
+                        return 1;
+                    }
+                }
+                Route::Pass => {}
+            }
+        }
+    }
+    CallNextHookEx(nil(), code, msg, data)
+}
+// Keep clipboard I/O and drawing off the hook thread. No worker while disabled.
+pub(super) unsafe fn apply(hwnd: HWND, enabled: bool) -> bool {
+    if let Some((hook, tid)) = WORKER.get() {
+        if enabled {
+            return true;
+        }
+        if UnhookWindowsHookEx(hook) == 0 && GetLastError() != ERROR_INVALID_HOOK_HANDLE {
+            return false;
+        }
+        WORKER.set(None);
+        PostThreadMessageW(tid, WM_QUIT, 0, 0);
+        return true;
+    }
+    if !enabled {
+        return true;
+    }
+    let dest = hwnd as usize;
+    let (tx, rx) = mpsc::channel();
+    let started = thread::Builder::new()
+        .name("Relay Win+V".into())
+        .stack_size(256 * 1024)
+        .spawn(move || {
+            DEST.set(dest as HWND);
+            let mut msg = zeroed();
+            PeekMessageW(&mut msg, nil(), 0, 0, PM_NOREMOVE);
+            let hook =
+                SetWindowsHookExW(WH_KEYBOARD_LL, Some(callback), GetModuleHandleW(nil()), 0);
+            if hook.is_null() {
+                return;
+            }
+            if tx.send((hook as usize, GetCurrentThreadId())).is_err() {
+                UnhookWindowsHookEx(hook);
+                return;
+            }
+            while GetMessageW(&mut msg, nil(), 0, 0) > 0 {
+                DispatchMessageW(&msg);
+            }
+        });
+    if started.is_err() {
+        return false;
+    }
+    let Ok((hook, id)) = rx.recv() else {
+        return false;
+    };
+    WORKER.set(Some((hook as HHOOK, id)));
+    true
+}
