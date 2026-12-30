@@ -79,7 +79,7 @@ unsafe fn save(h: &History) -> Option<()> {
     let p = path()?;
     let tmp = p.with_extension("tmp");
     fs::create_dir_all(p.parent()?).ok()?;
-    fs::write(&tmp, crypt(&h.encode(), true)?).ok()?;
+    fs::write(&tmp, crypt(&h.encode()?, true)?).ok()?;
     fs::rename(tmp, p).ok()
 }
 struct Open;
@@ -182,9 +182,12 @@ unsafe fn write(hwnd: HWND, c: &Clip) -> bool {
         GlobalFree(h);
         return false;
     }
-    std::ptr::copy_nonoverlapping(c.data.as_ptr(), p.cast(), c.data.len());
+    let copied = c
+        .data
+        .read(|b| std::ptr::copy_nonoverlapping(b.as_ptr(), p.cast(), b.len()))
+        .is_some();
     GlobalUnlock(h);
-    if EmptyClipboard() == 0 || SetClipboardData(c.format, h).is_null() {
+    if !copied || EmptyClipboard() == 0 || SetClipboardData(c.format, h).is_null() {
         GlobalFree(h);
         return false;
     }
@@ -211,6 +214,8 @@ const OPEN_SETTINGS: u32 = WM_APP + 5;
 #[derive(Default)]
 struct App {
     p: Prefs,
+    job: Option<DiskJob>,
+    deferred: bool,
     settings_open: bool,
     page: usize,
     cursor: usize,
@@ -231,29 +236,36 @@ struct App {
     confirm: bool,
     pointer: Pointer,
     visible_rows: usize,
+    fade: u32,
+    search: SearchCache,
 }
 thread_local! {static STATE:RefCell<App>=RefCell::new(App::default());}
+include!("storage.rs");
 include!("settings.rs");
 include!("pointer.rs");
 impl App {
-    fn list(&self) -> Vec<usize> {
-        let mut list = self
-            .h
-            .visible(&String::from_utf16_lossy(&self.query), self.only);
-        if !self.query.is_empty() && self.p.v[6] == 0 {
-            list.retain(|&i| !self.h.0[i].private)
-        }
-        list
+    fn list(&self) -> &[usize] {
+        &self.search.result
     }
     fn clamp(&mut self) {
+        self.search
+            .refresh(&self.h, &self.query, self.only, self.p.v[6] == 0);
         let count = self.list().len();
         self.pos = self.pos.min(count.saturating_sub(1));
-        self.top = self.top.min(self.pos).max(self.pos.saturating_sub(5));
+        self.top = self
+            .top
+            .min(self.pos)
+            .max(self.pos.saturating_sub(5))
+            .min(count.saturating_sub(6));
         self.visible_rows = count.saturating_sub(self.top).min(6);
     }
     unsafe fn show(&mut self, w: HWND) {
         if IsWindowVisible(w) != 0 {
+            let restore = GetForegroundWindow() == w;
             ShowWindow(w, SW_HIDE);
+            if restore && !self.target.is_null() && IsWindow(self.target) != 0 {
+                SetForegroundWindow(self.target);
+            }
             return;
         }
         KillTimer(w, 2);
@@ -274,6 +286,9 @@ impl App {
         SetFocus(w);
     }
     unsafe fn act(&mut self, w: HWND, action: u32) {
+        if self.job.is_some() && matches!(action, 3 | 4 | 5) {
+            return;
+        }
         let i = self.list().get(self.pos).copied();
         self.status = "";
         if action != 4 {
@@ -303,11 +318,9 @@ impl App {
             }
             3 => {
                 if let Some(i) = i {
-                    self.h.0[i].pin ^= true;
-                    if save(&self.h).is_none() {
-                        self.h.0[i].pin ^= true;
-                        self.status = "Gagal menyimpan"
-                    }
+                    let mut next = self.h.clone();
+                    next.0[i].pin ^= true;
+                    self.begin_io(w, DiskOp::Save, next);
                 }
             }
             4 => {
@@ -320,10 +333,12 @@ impl App {
             }
             5 => {
                 if let Some(i) = i {
-                    let item = self.h.0.remove(i);
-                    if item.pin && save(&self.h).is_none() {
-                        self.h.0.insert(i, item);
-                        self.status = "Gagal menghapus"
+                    if self.h.0[i].pin {
+                        let mut next = self.h.clone();
+                        next.0.remove(i);
+                        self.begin_io(w, DiskOp::Save, next);
+                    } else {
+                        self.h.0.remove(i);
                     }
                 }
             }
@@ -344,6 +359,9 @@ impl App {
                 PostMessageW(w, WM_CLOSE, 0, 0);
             }
             _ => {}
+        }
+        if matches!(action, 3 | 4 | 5) {
+            self.search.valid = false
         }
         self.expiry(w)
     }
@@ -381,9 +399,19 @@ impl App {
             self.status = "";
         }
         match m {
+            WM_TIMER if k == 4 => {
+                self.fade = (self.fade + 1).min(4);
+                if self.fade == 4 || !self.pointer.hot.clickable() || IsWindowVisible(w) == 0 {
+                    KillTimer(w, 4);
+                }
+                self.redraw_hit(w, self.pointer.hot);
+                return;
+            }
+            STORAGE_DONE => self.finish_io(w),
             WIN_V if self.p.v[5] == 0 => return,
             WM_HOTKEY if k == 1 => self.show(w),
-            WIN_V | OPEN_PANEL | OPEN_SETTINGS => {
+            WIN_V => self.show(w),
+            OPEN_PANEL | OPEN_SETTINGS => {
                 if IsWindowVisible(w) == 0 {
                     self.show(w)
                 } else {
@@ -405,12 +433,16 @@ impl App {
                 if self.paused || GetClipboardSequenceNumber() == self.own {
                     return;
                 }
+                if self.job.is_some() {
+                    self.deferred = true;
+                    return;
+                }
                 match capture(w, &self.p, &self.excluded) {
                     Ok(Some(c)) => {
                         let selected = self
                             .list()
                             .get(self.pos)
-                            .map(|&i| self.h.0[i].data.as_ptr());
+                            .map(|&i| Arc::as_ptr(&self.h.0[i].data));
                         let duplicate = self
                             .h
                             .0
@@ -433,6 +465,7 @@ impl App {
                             self.status = "Sematan penuh"
                         } else {
                             self.h.fit(&self.p);
+                            self.search.valid = false;
                             self.expiry(w);
                             if self.p.v[3] == 1 {
                                 MessageBeep(0);
@@ -445,7 +478,7 @@ impl App {
                             } else {
                                 self.list()
                                     .iter()
-                                    .position(|&i| Some(self.h.0[i].data.as_ptr()) == selected)
+                                    .position(|&i| Some(Arc::as_ptr(&self.h.0[i].data)) == selected)
                                     .unwrap_or(0)
                             };
                             self.clamp()
@@ -531,20 +564,8 @@ impl App {
         InvalidateRect(w, nil(), 0);
     }
 }
-const WIDTH: i32 = 460;
-const HEIGHT: i32 = 540;
-struct Canvas(HDC, RefCell<[HFONT; 22]>, RECT);
-impl Drop for Canvas {
-    fn drop(&mut self) {
-        for f in self.1.get_mut() {
-            if !f.is_null() {
-                unsafe {
-                    DeleteObject(*f);
-                }
-            }
-        }
-    }
-}
+
+include!("paint.rs");
 fn color(c: u32) -> u32 {
     (c & 255) << 16 | (c & 0xff00) | (c >> 16)
 }
@@ -559,16 +580,7 @@ impl Canvas {
             }
             let brush = GetStockObject(DC_BRUSH);
             SetDCBrushColor(self.0, color(c));
-            FillRect(
-                self.0,
-                &RECT {
-                    left: x,
-                    top: y,
-                    right: x + width,
-                    bottom: y + height,
-                },
-                brush,
-            );
+            FillRect(self.0, &self.physical(x, y, width, height), brush);
         }
     }
     fn center(&self, area: Area, size: i32, c: u32, s: &str) {
@@ -588,36 +600,12 @@ impl Canvas {
             let mut fonts = self.1.borrow_mut();
             let f = &mut fonts[size as usize];
             if f.is_null() {
-                *f = CreateFontW(
-                    -size,
-                    0,
-                    0,
-                    0,
-                    if size >= 18 { 700 } else { 400 },
-                    0,
-                    0,
-                    0,
-                    1,
-                    0,
-                    0,
-                    5,
-                    0,
-                    if size <= 12 {
-                        w!("Consolas")
-                    } else {
-                        w!("Segoe UI")
-                    },
-                );
+                *f = font(self.0, size, self.5);
             }
             let old = SelectObject(self.0, *f);
             SetTextColor(self.0, color(c));
             SetBkMode(self.0, TRANSPARENT as _);
-            let mut r = RECT {
-                left: x,
-                top: y,
-                right: x + width,
-                bottom: y + height,
-            };
+            let mut r = self.physical(x, y, width, height);
             let mut t = wide(s);
             DrawTextW(
                 self.0,
@@ -627,30 +615,6 @@ impl Canvas {
                 DT_NOPREFIX | DT_SINGLELINE | DT_END_ELLIPSIS | align,
             );
             SelectObject(self.0, old);
-        }
-    }
-    fn thumb(&self, c: &Clip, y: i32) {
-        unsafe {
-            let (w, h) = dib(&c.data).unwrap();
-            let scale = (48. / w as f64).min(38. / h as f64);
-            let mut info: BITMAPINFO = zeroed();
-            info.bmiHeader = std::ptr::read_unaligned(c.data.as_ptr().cast());
-            SetStretchBltMode(self.0, COLORONCOLOR);
-            StretchDIBits(
-                self.0,
-                21,
-                y + 10,
-                (w as f64 * scale).max(1.) as _,
-                (h as f64 * scale).max(1.) as _,
-                0,
-                0,
-                w,
-                h,
-                c.data.as_ptr().add(40).cast(),
-                &info,
-                DIB_RGB_COLORS,
-                SRCCOPY,
-            );
         }
     }
 }
@@ -668,7 +632,10 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
                 y: (l >> 16) as i16 as i32,
             };
             ScreenToClient(w, &mut p);
-            if Hit::Drag.area(0).has(p.x, p.y) {
+            if Hit::Drag
+                .area(0)
+                .has(units(p.x, client_scale(w)), units(p.y, client_scale(w)))
+            {
                 return HTCAPTION as isize;
             }
             return HTCLIENT as isize;
@@ -696,25 +663,30 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
                 });
             }
         }
-        WM_PAINT => {
-            let mut ps = zeroed();
-            let dc = BeginPaint(w, &mut ps);
-            let mem = CreateCompatibleDC(dc);
-            let r = ps.rcPaint;
-            let (dx, dy) = (r.right - r.left, r.bottom - r.top);
-            let bitmap = CreateCompatibleBitmap(dc, dx, dy);
-            SetViewportOrgEx(mem, -r.left, -r.top, nil());
-            let old = SelectObject(mem, bitmap);
-            STATE.with(|s| {
-                if let Ok(a) = s.try_borrow() {
-                    layout(&Canvas(mem, RefCell::new([nil(); 22]), r), &a)
-                }
+        WM_PAINT => paint(w),
+        WM_SHOWWINDOW if k == 0 => {
+            KillTimer(w, 4);
+            release_surface();
+            return DefWindowProcW(w, m, k, l);
+        }
+        WM_DPICHANGED => {
+            let r = *(l as *const RECT);
+            let (area, d) = work_area(POINT {
+                x: r.left,
+                y: r.top,
             });
-            BitBlt(dc, r.left, r.top, dx, dy, mem, r.left, r.top, SRCCOPY);
-            SelectObject(mem, old);
-            DeleteObject(bitmap);
-            DeleteDC(mem);
-            EndPaint(w, &ps);
+            let (width, height) = (px(WIDTH, d), px(HEIGHT, d));
+            SetWindowPos(
+                w,
+                nil(),
+                r.left.min(area.right - width).max(area.left),
+                r.top.min(area.bottom - height).max(area.top),
+                width,
+                height,
+                SWP_NOACTIVATE | SWP_NOZORDER,
+            );
+            release_surface();
+            InvalidateRect(w, nil(), 0);
         }
         WM_ERASEBKGND => return 1,
         WM_ACTIVATE if (k & 65535) == 0 => {
@@ -741,19 +713,27 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
             });
         }
         WM_DESTROY => {
+            release_surface();
             shortcut::apply(w, false);
+            STATE.with(|s| {
+                if let Some(job) = s.borrow_mut().job.take() {
+                    if !matches!(job.join(), Ok(Some(_))) {
+                        alert("Gagal menyimpan perubahan terakhir.")
+                    }
+                }
+            });
 
             UnregisterHotKey(w, 1);
             RemoveClipboardFormatListener(w);
             PostQuitMessage(0);
         }
-        WM_HOTKEY | WIN_V | OPEN_PANEL | OPEN_SETTINGS | WM_CLIPBOARDUPDATE | WM_TIMER
-        | WM_LBUTTONUP | WM_MOUSEMOVE | WM_MOUSELEAVE | WM_LBUTTONDOWN | WM_CAPTURECHANGED
-        | WM_CANCELMODE | WM_MOUSEWHEEL | WM_KEYDOWN | WM_CHAR => {
+        STORAGE_DONE | WM_HOTKEY | WIN_V | OPEN_PANEL | OPEN_SETTINGS | WM_CLIPBOARDUPDATE
+        | WM_TIMER | WM_LBUTTONUP | WM_MOUSEMOVE | WM_MOUSELEAVE | WM_LBUTTONDOWN
+        | WM_CAPTURECHANGED | WM_CANCELMODE | WM_MOUSEWHEEL | WM_KEYDOWN | WM_CHAR => {
             STATE.with(|s| {
                 if let Ok(mut a) = s.try_borrow_mut() {
                     a.event(w, m, k, l)
-                } else if matches!(m, WIN_V | OPEN_PANEL | OPEN_SETTINGS) {
+                } else if matches!(m, STORAGE_DONE | WIN_V | OPEN_PANEL | OPEN_SETTINGS) {
                     PostMessageW(w, m, k, l);
                 } else if m == WM_CLIPBOARDUPDATE {
                     PostMessageW(w, EVENT, 0, 0);
@@ -768,7 +748,7 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
     0
 }
 pub unsafe fn run() {
-    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_UNAWARE_GDISCALED);
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     let id = w!("RelayClip.Panel.v1");
     let args: Vec<_> = std::env::args().skip(1).collect();
     let background = args
@@ -795,6 +775,18 @@ pub unsafe fn run() {
     if quit {
         return;
     }
+    // Close the race between two launches before the first window exists.
+    use std::os::windows::io::{FromRawHandle, OwnedHandle};
+    let handle = CreateMutexW(nil(), 0, w!("Local\\RelayClip.Singleton.v3"));
+    if handle.is_null() {
+        alert("Relay tidak dapat memulai sesi.");
+        return;
+    }
+    let already_running = GetLastError() == ERROR_ALREADY_EXISTS;
+    let _instance_guard = OwnedHandle::from_raw_handle(handle);
+    if already_running {
+        return;
+    }
     let Some(h) = load() else {
         alert(
             "Sematan tidak dapat dibaca. File lama tetap aman. Periksa %LOCALAPPDATA%\\RelayClip.",
@@ -804,7 +796,11 @@ pub unsafe fn run() {
     let prefs = auxiliary("settings.dat")
         .and_then(|p| fs::read(p).ok())
         .and_then(|b| Prefs::parse(&b))
-        .unwrap_or_default();
+        .unwrap_or_else(|| {
+            let mut p = Prefs::default();
+            p.v[18] = 3;
+            p
+        });
     let override_win_v = prefs.v[5] == 1;
     let shortcut = prefs.v[0];
     STATE.with(|s| {
@@ -870,5 +866,52 @@ fn dpapi_round_trip() {
         let blob = crypt(data, true).unwrap();
         assert_ne!(blob, data);
         assert_eq!(crypt(&blob, false).unwrap(), data);
+    }
+}
+
+// Exercise the same window messages as the shortcut worker, without global
+// hooks or synthetic keystrokes. Run only on the isolated Windows CI desktop.
+#[cfg(test)]
+#[test]
+fn panel_toggle_windows() {
+    if std::env::var_os("RELAY_TEST_PANEL").is_none() {
+        return;
+    }
+    unsafe {
+        let mut wc: WNDCLASSW = zeroed();
+        wc.lpfnWndProc = Some(proc);
+        wc.hInstance = GetModuleHandleW(nil());
+        wc.lpszClassName = w!("Relay.TestPanel.v3");
+        assert_ne!(RegisterClassW(&wc), 0);
+        let w = CreateWindowExW(
+            WS_EX_TOOLWINDOW,
+            wc.lpszClassName,
+            w!("Relay test"),
+            WS_POPUP,
+            0,
+            0,
+            WIDTH,
+            HEIGHT,
+            nil(),
+            nil(),
+            wc.hInstance,
+            nil(),
+        );
+        assert!(!w.is_null());
+        STATE.with(|s| s.borrow_mut().p.v[19] = 1);
+        SendMessageW(w, WIN_V, 0, 0);
+        assert_eq!(IsWindowVisible(w), 0);
+        STATE.with(|s| s.borrow_mut().p.v[5] = 1);
+        for _ in 0..3 {
+            SendMessageW(w, WIN_V, 0, 0);
+            assert_ne!(IsWindowVisible(w), 0);
+            UpdateWindow(w);
+            assert!(SURFACE.with(|s| s.borrow().is_some()));
+            SendMessageW(w, WIN_V, 0, 0);
+            assert_eq!(IsWindowVisible(w), 0);
+            assert!(SURFACE.with(|s| s.borrow().is_none()));
+        }
+        DestroyWindow(w);
+        UnregisterClassW(wc.lpszClassName, wc.hInstance);
     }
 }

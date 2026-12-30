@@ -1,0 +1,12 @@
+/target/
+/dist/
+*.exe
+*.pdb
+*.zip
+*.log
+settings.dat
+pins.*
+exclude.txt
+.env
+.DS_Store
+Thumbs.db

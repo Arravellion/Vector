@@ -45,12 +45,9 @@ jobs:
               if count != 1:
                   raise SystemExit(f"Could not update Relay version in {path}")
               path.write_text(data, encoding="utf-8")
-          # Support projects still using the 0.2.3 About label.
-          layout = Path("src/layout.rs")
-          data = layout.read_text(encoding="utf-8")
-          if '"v0.2.3".into()' in data:
-              layout.write_text(data.replace('"v0.2.3".into()', f'"v{version}".into()'), encoding="utf-8")
       - run: cargo test --locked
+        env:
+          RELAY_TEST_PANEL: "1"
       - run: cargo build --release --locked
       - name: Prepare portable files
         shell: pwsh

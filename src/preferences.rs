@@ -10,7 +10,7 @@ const SIZES: [usize; 3] = [16, 4, 8];
 const SINGLE: [usize; 4] = [16, 1, 4, 8];
 const TIMEOUT: [u64; 4] = [0, 15, 60, 720];
 const OPTIONS: [usize; 24] = [
-    4, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 3, 3, 4, 4, 1, 1, 3, 2, 2, 2, 2, 1,
+    4, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 3, 3, 4, 4, 1, 1, 4, 2, 2, 2, 2, 1,
 ];
 #[derive(Clone, Default, PartialEq, Debug)]
 struct Prefs {

@@ -66,11 +66,52 @@ unsafe fn memory() -> usize {
     GetProcessMemoryInfo(GetCurrentProcess(), &mut m, len);
     m.WorkingSetSize / 1024
 }
+unsafe fn work_area(anchor: POINT) -> (RECT, u32) {
+    let monitor = MonitorFromPoint(anchor, MONITOR_DEFAULTTONEAREST);
+    let mut mi: MONITORINFO = zeroed();
+    mi.cbSize = size_of::<MONITORINFO>() as _;
+    GetMonitorInfoW(monitor, &mut mi);
+    let r = mi.rcWork;
+    let (mut dpi, mut dy) = (96, 96);
+    GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut dy);
+    let fit = ((r.right - r.left) * 96 / WIDTH)
+        .min((r.bottom - r.top) * 96 / HEIGHT)
+        .max(1) as u32;
+    (r, dpi.max(96).min(fit))
+}
+unsafe fn caret(target: HWND) -> Option<(POINT, i32)> {
+    if target.is_null() || IsWindow(target) == 0 {
+        return None;
+    }
+    let mut g: GUITHREADINFO = zeroed();
+    g.cbSize = size_of::<GUITHREADINFO>() as _;
+    if GetGUIThreadInfo(GetWindowThreadProcessId(target, nil()), &mut g) == 0
+        || g.hwndCaret.is_null()
+        || g.rcCaret.bottom <= g.rcCaret.top
+    {
+        return None;
+    }
+    let mut p = POINT {
+        x: g.rcCaret.left,
+        y: g.rcCaret.bottom,
+    };
+    if ClientToScreen(g.hwndCaret, &mut p) == 0 {
+        return None;
+    }
+    Some((p, p.y - (g.rcCaret.bottom - g.rcCaret.top)))
+}
 impl App {
     unsafe fn place(&self, w: HWND) {
         let mut p = zeroed();
         GetCursorPos(&mut p);
-        let anchor = if self.p.v[18] == 0 && self.p.placed {
+        let caret = if self.p.v[18] == 3 || self.p.v[18] == 0 && !self.p.placed {
+            caret(self.target)
+        } else {
+            None
+        };
+        let anchor = if let Some((point, _)) = caret {
+            point
+        } else if self.p.v[18] == 0 && self.p.placed {
             POINT {
                 x: self.p.x,
                 y: self.p.y,
@@ -78,15 +119,15 @@ impl App {
         } else {
             p
         };
-        let mut mi: MONITORINFO = zeroed();
-        mi.cbSize = size_of::<MONITORINFO>() as _;
-        GetMonitorInfoW(MonitorFromPoint(anchor, MONITOR_DEFAULTTONEAREST), &mut mi);
-        let r = mi.rcWork;
-        let (x, y) = self.p.position(
-            (p.x, p.y),
-            (r.left, r.top, r.right, r.bottom),
-            (WIDTH, HEIGHT),
-        );
+        let (r, d) = work_area(anchor);
+        let size = (px(WIDTH, d), px(HEIGHT, d));
+        let area = (r.left, r.top, r.right, r.bottom);
+        let (x, y) = if let Some((point, top)) = caret {
+            caret_origin((point.x, point.y), top, area, size, px(8, d))
+        } else {
+            self.p
+                .position((p.x + 42 - px(42, d), p.y + 24 - px(24, d)), area, size)
+        };
         SetWindowPos(
             w,
             if self.p.v[20] == 0 {
@@ -96,8 +137,8 @@ impl App {
             },
             x,
             y,
-            WIDTH,
-            HEIGHT,
+            size.0,
+            size.1,
             SWP_SHOWWINDOW,
         );
     }
@@ -111,7 +152,11 @@ impl App {
         let age = TIMEOUT[self.p.v[15]] * 60;
         if age != 0 {
             let t = now();
+            let old = self.h.0.len();
             self.h.expire(&self.p, t);
+            if old != self.h.0.len() {
+                self.search.valid = false
+            }
             if let Some(first) = self.h.0.iter().filter(|c| !c.pin).map(|c| c.created).min() {
                 SetTimer(
                     w,
@@ -132,6 +177,9 @@ impl App {
         self.cursor = if self.page == 4 { 4 } else { 0 };
     }
     unsafe fn change(&mut self, w: HWND, i: usize) {
+        if self.job.is_some() && i != 29 {
+            return;
+        }
         self.status = "";
         if matches!(i, 10 | 11 | 16 | 17) && self.ask != Some(i) {
             self.ask = Some(i);
@@ -220,7 +268,10 @@ impl App {
                     self.paused = n != 0;
                     KillTimer(w, 1);
                 }
-                12 | 13 => self.h.fit(&self.p),
+                12 | 13 => {
+                    self.h.fit(&self.p);
+                    self.search.valid = false
+                }
                 18 | 20 => self.place(w),
                 _ => {}
             }
@@ -250,47 +301,17 @@ impl App {
                 true
             }
             11 => {
-                let h = History::default();
-                if save(&h).is_some() {
-                    self.h = h;
-                    true
-                } else {
-                    false
-                }
+                self.begin_io(w, DiskOp::Save, History::default());
+                return;
             }
-            16 => auxiliary("pins.backup").is_some_and(|f| {
-                let Some(data) = crypt(&self.h.encode(), true) else {
-                    return false;
-                };
-                let Some(dir) = f.parent() else { return false };
-                if fs::create_dir_all(dir).is_err() {
-                    return false;
-                }
-                let tmp = f.with_extension("part");
-                fs::write(&tmp, data)
-                    .and_then(|_| fs::rename(tmp, f))
-                    .is_ok()
-            }),
-            17 => auxiliary("pins.backup").is_some_and(|f| {
-                if !fs::metadata(&f).is_ok_and(|m| m.len() <= LIMIT as u64 + 65536) {
-                    return false;
-                }
-                let Some(h) = fs::read(f)
-                    .ok()
-                    .and_then(|b| crypt(&b, false))
-                    .and_then(|b| History::decode(&b))
-                else {
-                    return false;
-                };
-                if h.0.len() > self.p.count()
-                    || h.0.iter().map(|c| c.data.len()).sum::<usize>() > self.p.limit()
-                    || save(&h).is_none()
-                {
-                    return false;
-                }
-                self.h = h;
-                true
-            }),
+            16 => {
+                self.begin_io(w, DiskOp::Backup, self.h.clone());
+                return;
+            }
+            17 => {
+                self.begin_io(w, DiskOp::Restore, History::default());
+                return;
+            }
             23 => {
                 self.p.placed = false;
                 self.p.v[18] = 2;
@@ -307,6 +328,7 @@ impl App {
             }
             _ => return,
         };
+        self.search.valid = false;
         self.status = if ok {
             "Selesai"
         } else {

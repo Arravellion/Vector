@@ -19,7 +19,7 @@ impl App {
             RECT {
                 left: 14,
                 top: t,
-                right: 446,
+                right: 402,
                 bottom: t + 59,
             }
         } else {
@@ -30,12 +30,32 @@ impl App {
                 bottom: y + dy,
             }
         };
-        InvalidateRect(w, &rect, 0);
+        let dpi = client_scale(w);
+        let r = RECT {
+            left: px(rect.left, dpi),
+            top: px(rect.top, dpi),
+            right: px(rect.right, dpi),
+            bottom: px(rect.bottom, dpi),
+        };
+        InvalidateRect(w, &r, 0);
     }
     unsafe fn hover(&mut self, w: HWND, h: Hit) {
         if self.pointer.hot != h {
+            let r = RECT {
+                left: 0,
+                top: px(498, client_scale(w)),
+                right: px(WIDTH, client_scale(w)),
+                bottom: px(HEIGHT, client_scale(w)),
+            };
+            InvalidateRect(w, &r, 0);
             self.redraw_hit(w, self.pointer.hot);
             self.pointer.hot = h;
+            KillTimer(w, 4);
+            self.fade = 4;
+            if h.clickable() && SetTimer(w, 4, 16, None) != 0 {
+                self.fade = 1;
+            }
+
             self.redraw_hit(w, h)
         }
     }
@@ -56,8 +76,9 @@ impl App {
             }
             _ => {}
         }
-        let x = l as i16 as i32;
-        let y = (l >> 16) as i16 as i32;
+        let dpi = client_scale(w);
+        let x = units(l as i16 as i32, dpi);
+        let y = units((l >> 16) as i16 as i32, dpi);
         let h = self.viewport().hit(x, y);
         if m == WM_MOUSEMOVE && !self.pointer.tracking {
             let mut t = TRACKMOUSEEVENT {
@@ -73,7 +94,7 @@ impl App {
         } else {
             h
         };
-        if self.pointer.hot != hot || m == WM_MOUSEMOVE {
+        if self.pointer.hot != hot || !hot.clickable() {
             SetCursor(LoadCursorW(
                 nil(),
                 if hot.clickable() { IDC_HAND } else { IDC_ARROW },
@@ -85,6 +106,8 @@ impl App {
         }
         if m == WM_LBUTTONDOWN {
             if h.clickable() {
+                self.fade = 4;
+                KillTimer(w, 4);
                 self.pointer.pressed = h;
                 SetCapture(w);
                 self.redraw_hit(w, h)

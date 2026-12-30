@@ -28,24 +28,24 @@ impl Hit {
     fn area(self, page: usize) -> Area {
         match self {
             Self::None => Area(0, 0, 0, 0),
-            Self::Drag => Area(1, 1, 228, 50),
-            Self::Pause => Area(229, 8, 82, 36),
-            Self::Settings | Self::Back => Area(317, 8, 86, 36),
-            Self::Close => Area(411, 8, 36, 36),
-            Self::ResetQuery => Area(409, 63, 34, 34),
+            Self::Drag => Area(1, 1, 184, 50),
+            Self::Pause => Area(185, 8, 82, 36),
+            Self::Settings | Self::Back => Area(273, 8, 86, 36),
+            Self::Close => Area(367, 8, 36, 36),
+            Self::ResetQuery => Area(365, 63, 34, 34),
             Self::History => Area(16, 101, 80, 33),
             Self::Pinned => Area(100, 101, 76, 33),
-            Self::Clear => Area(318, 101, 126, 33),
-            Self::Tab(j) => Area(14 + j as i32 * 87, 61, 84, 34),
+            Self::Clear => Area(274, 101, 126, 33),
+            Self::Tab(j) => Area(12 + j as i32 * 79, 61, 76, 34),
             Self::Setting(j) => Area(
                 14,
                 136 + menu_height(page) * j as i32,
-                432,
+                388,
                 menu_height(page) - 1,
             ),
-            Self::Paste(j) => Area(14, 136 + 60 * j as i32, 338, 59),
-            Self::Pin(j) => Area(352, 149 + 60 * j as i32, 58, 34),
-            Self::Delete(j) => Area(412, 149 + 60 * j as i32, 34, 34),
+            Self::Paste(j) => Area(14, 136 + 60 * j as i32, 294, 59),
+            Self::Pin(j) => Area(308, 149 + 60 * j as i32, 58, 34),
+            Self::Delete(j) => Area(368, 149 + 60 * j as i32, 34, 34),
         }
     }
     fn row(self) -> Option<usize> {
@@ -141,14 +141,14 @@ mod target_tests {
     fn header() {
         let mut v = View::default();
         assert_eq!(v.hit(90, 24), Drag);
-        assert_eq!(v.hit(238, 22), Pause);
-        assert_eq!(v.hit(313, 20), None);
-        assert_eq!(v.hit(366, 24), Settings);
-        assert_eq!(v.hit(446, 43), Close);
-        assert_eq!(v.hit(451, 2), None);
+        assert_eq!(v.hit(194, 22), Pause);
+        assert_eq!(v.hit(269, 20), None);
+        assert_eq!(v.hit(322, 24), Settings);
+        assert_eq!(v.hit(402, 43), Close);
+        assert_eq!(v.hit(407, 2), None);
         v.settings = true;
-        assert_eq!(v.hit(238, 22), None);
-        assert_eq!(v.hit(366, 24), Back);
+        assert_eq!(v.hit(194, 22), None);
+        assert_eq!(v.hit(322, 24), Back);
     }
     #[test]
     fn row_gaps() {
@@ -158,15 +158,15 @@ mod target_tests {
         };
         for (x, y, h) in [
             (20, 160, Paste(0)),
-            (355, 170, Pin(0)),
-            (423, 170, Delete(0)),
-            (411, 170, None),
-            (417, 137, None),
+            (311, 170, Pin(0)),
+            (379, 170, Delete(0)),
+            (367, 170, None),
+            (373, 137, None),
             (30, 195, None),
             (30, 210, None),
-            (450, 165, None),
-            (430, 80, None),
-            (378, 116, None),
+            (406, 165, None),
+            (386, 80, None),
+            (334, 116, None),
         ] {
             assert_eq!(v.hit(x, y), h)
         }
@@ -180,7 +180,7 @@ mod target_tests {
         };
         assert_eq!(v.hit(120, 150), None);
         assert_eq!(v.hit(120, 399), Setting(4));
-        assert_eq!(v.hit(99, 77), None);
+        assert_eq!(v.hit(89, 77), None);
     }
     #[test]
     fn press_release() {
@@ -202,7 +202,7 @@ mod target_tests {
                 ..Default::default()
             };
             for y in 0..540 {
-                for x in 0..460 {
+                for x in 0..416 {
                     let h = v.hit(x, y);
                     if h.clickable() {
                         assert!(h.area(page).has(x, y));

@@ -10,6 +10,9 @@ fn main() {
     println!("Relay requires Windows x64")
 }
 
+include!("geometry.rs");
+include!("payload.rs");
+include!("cache.rs");
 include!("preferences.rs");
 include!("winv.rs");
 include!("targets.rs");
@@ -21,11 +24,11 @@ fn now() -> u64 {
 }
 const LIMIT: usize = 16 * 1024 * 1024;
 const COUNT: usize = 25;
-#[derive(PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug)]
 struct Clip {
     format: u32,
-    data: Vec<u8>,
-    label: String,
+    data: Arc<Payload>,
+    label: Arc<str>,
     pin: bool,
     created: u64,
     private: bool,
@@ -75,15 +78,15 @@ impl Clip {
         };
         Some(Self {
             format,
-            data,
+            data: Arc::new(Payload::new(data)),
             private: format == 13 && sensitive(&label),
             created: now(),
-            label,
+            label: label.into(),
             pin: false,
         })
     }
 }
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct History(Vec<Clip>);
 impl History {
     fn clear_unpinned(&mut self) {
@@ -129,14 +132,14 @@ impl History {
             .map(|(i, _)| i)
             .collect()
     }
-    fn encode(&self) -> Vec<u8> {
+    fn encode(&self) -> Option<Vec<u8>> {
         let mut b = b"RLY1".to_vec();
         for c in self.0.iter().filter(|c| c.pin) {
             b.push(c.format as u8);
             b.extend((c.data.len() as u32).to_le_bytes());
-            b.extend(&c.data)
+            c.data.read(|data| b.extend_from_slice(data))?;
         }
-        b
+        Some(b)
     }
     fn decode(b: &[u8]) -> Option<Self> {
         let mut b = b.strip_prefix(b"RLY1")?;
@@ -189,8 +192,8 @@ mod tests {
         h.add(clip("ÁBC 🦀"));
         h.0[0].pin = true;
         h.add(clip("private"));
-        let b = h.encode();
-        assert_eq!(History::decode(&b).unwrap().encode(), b);
+        let b = h.encode().unwrap();
+        assert_eq!(History::decode(&b).unwrap().encode().unwrap(), b);
         assert_eq!(h.visible("ábc", true), [1]);
         assert!(History::decode(&b[..b.len() - 1]).is_none())
     }
@@ -231,13 +234,13 @@ mod tests {
         h.add(clip("remove"));
         h.clear_unpinned();
         assert_eq!(h.0.len(), 1);
-        assert_eq!(h.0[0].label, "keep");
+        assert_eq!(&*h.0[0].label, "keep");
     }
     #[test]
     fn memory_budget() {
         let mut h = History::default();
         let mut large = clip("keep");
-        large.data.resize(LIMIT, 0);
+        large.data = Arc::new(Payload::new(vec![0; LIMIT]));
         large.pin = true;
         h.add(large);
         assert!(!h.add(clip("next")));
@@ -250,7 +253,11 @@ mod tests {
     fn text_limit() {
         assert!(Clip::new(13, vec![1; 131076]).is_none());
         assert_eq!(
-            Clip::new(13, vec![65, 0, 0, 0, 77, 0]).unwrap().data,
+            Clip::new(13, vec![65, 0, 0, 0, 77, 0])
+                .unwrap()
+                .data
+                .read(|b| b.to_vec())
+                .unwrap(),
             [65, 0, 0, 0]
         );
     }

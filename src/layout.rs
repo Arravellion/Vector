@@ -11,7 +11,7 @@ fn rows(a: &App, i: usize) -> (&'static str, &'static str, String) {
     match i {
         0 => (
             "Shortcut global",
-            "Pilih kombinasi tombol yang tersedia",
+            "Pilih kombinasi yang tersedia",
             SHORTCUTS[v[0]].into(),
         ),
         1 => (
@@ -30,11 +30,7 @@ fn rows(a: &App, i: usize) -> (&'static str, &'static str, String) {
             on(v[3] == 1),
         ),
         4 => ("Jeda riwayat Relay", "Abaikan salinan baru", on(a.paused)),
-        5 => (
-            "Ganti Win + V",
-            "Buka Relay saat menekan Win + V",
-            on(v[5] == 1),
-        ),
+        5 => ("Ganti Win + V", "Gunakan panel Relay", on(v[5] == 1)),
         30 => (
             "Clipboard Windows",
             "Kelola riwayat dan sinkronisasi",
@@ -42,13 +38,13 @@ fn rows(a: &App, i: usize) -> (&'static str, &'static str, String) {
         ),
         6 => (
             "Samarkan teks sensitif",
-            "Deteksi sederhana kode dan token",
+            "Samarkan kode dan token",
             on(v[6] == 0),
         ),
         7 => ("Rekam teks", "Termasuk tautan dan kode", on(v[7] == 0)),
         8 => ("Rekam gambar", "Bitmap 24 dan 32 bit", on(v[8] == 0)),
         9 => (
-            "Aplikasi yang dikecualikan",
+            "Abaikan aplikasi",
             "Satu nama .exe per baris",
             "Edit  ↗".into(),
         ),
@@ -57,24 +53,20 @@ fn rows(a: &App, i: usize) -> (&'static str, &'static str, String) {
             "Pertahankan semua sematan",
             "Bersihkan".into(),
         ),
-        11 => (
-            "Hapus semua item",
-            "Termasuk sematan, kecuali cadangan",
-            "Hapus".into(),
-        ),
+        11 => ("Hapus semua item", "Sematan ikut dihapus", "Hapus".into()),
         12 => (
             "Jumlah item",
-            "Item lama tanpa pin dihapus lebih dulu",
+            "Item lama tanpa pin dihapus dulu",
             format!("{} item", a.p.count()),
         ),
         13 => (
             "Batas data riwayat",
-            "Total data mentah termasuk sematan",
+            "Termasuk data sematan",
             format!("{} MiB", a.p.limit() / MB),
         ),
         14 => (
             "Batas per salinan",
-            "Mengikuti batas total jika lebih kecil",
+            "Maksimal sesuai batas total",
             format!("{} MiB", SINGLE[v[14]]),
         ),
         15 => (
@@ -94,19 +86,15 @@ fn rows(a: &App, i: usize) -> (&'static str, &'static str, String) {
         ),
         18 => (
             "Posisi panel",
-            "Seret judul untuk menyimpan posisi",
-            ["Terakhir", "Dekat kursor", "Tengah layar"][v[18]].into(),
+            "Seret judul untuk simpan posisi",
+            ["Terakhir", "Dekat kursor", "Tengah layar", "Dekat teks"][v[18]].into(),
         ),
         19 => (
-            "Tutup saat fokus berpindah",
+            "Tutup saat pindah fokus",
             "Berlaku pada panel riwayat",
             on(v[19] == 0),
         ),
-        20 => (
-            "Always on top",
-            "Tampilkan di depan aplikasi lain",
-            on(v[20] == 0),
-        ),
+        20 => ("Always on top", "Di depan aplikasi lain", on(v[20] == 0)),
         21 => ("Indikator RAM", "Sampel saat membuka panel", on(v[21] == 1)),
         22 => (
             "Pratinjau gambar",
@@ -118,7 +106,11 @@ fn rows(a: &App, i: usize) -> (&'static str, &'static str, String) {
             "Pindahkan ke tengah layar aktif",
             "Tengahkan".into(),
         ),
-        24 => ("Relay", "Rust  /  Win32  /  x64", "v0.2.3".into()),
+        24 => (
+            "Relay",
+            "Rust  /  Win32  /  x64",
+            concat!("v", env!("CARGO_PKG_VERSION")).into(),
+        ),
         25 => (
             "Sematan lokal",
             "Enkripsi terikat akun Windows",
@@ -134,7 +126,7 @@ fn rows(a: &App, i: usize) -> (&'static str, &'static str, String) {
         ),
         27 => (
             "Memori proses",
-            "Working set saat panel dibuka",
+            "RAM saat panel dibuka",
             format!("{:.1} MiB", a.ram as f64 / 1024.),
         ),
         28 => (
@@ -151,6 +143,12 @@ fn rows(a: &App, i: usize) -> (&'static str, &'static str, String) {
 }
 fn layout(g: &Canvas, a: &App) {
     let hot = a.pointer.hot;
+    let fade = |color: u32| -> u32 {
+        let step = a.fade.min(4);
+        let channel =
+            |shift: u32| (((BG >> shift) & 255) * (4 - step) + ((color >> shift) & 255) * step) / 4;
+        channel(0) | (channel(8) << 8) | (channel(16) << 16)
+    };
     let fill = |h: Hit, c: u32| {
         let Area(x, y, w, d) = h.area(a.page);
         g.rect(x, y, w, d, c)
@@ -162,21 +160,21 @@ fn layout(g: &Canvas, a: &App) {
             let down = a.pointer.pressed == h;
             fill(
                 h,
-                match (danger, down) {
+                fade(match (danger, down) {
                     (true, true) => 0x903729,
                     (true, false) => 0x502a28,
                     (false, true) => 0x454842,
                     _ => 0x34383d,
-                },
+                }),
             );
             color = if danger { 0xffb39e } else { WHITE }
         }
         g.center(h.area(a.page), size, color, text);
     };
-    g.rect(0, 0, 460, 540, 0x414449);
-    g.rect(1, 1, 458, 538, BG);
+    g.rect(0, 0, 416, 540, 0x414449);
+    g.rect(1, 1, 414, 538, BG);
     if g.visible(1, 50) {
-        g.rect(1, 1, 458, 50, INK);
+        g.rect(1, 1, 414, 50, INK);
         for i in 0..3 {
             for y in 0..14 {
                 g.rect(18 + 7 * i + (13 - y) / 3, 19 + y, 4, 1, YELLOW)
@@ -194,10 +192,10 @@ fn layout(g: &Canvas, a: &App) {
                 if a.paused { "Resume" } else { "Pause" },
                 if a.paused { YELLOW } else { WHITE },
             );
-            g.rect(313, 18, 1, 16, EDGE);
+            g.rect(269, 18, 1, 16, EDGE);
             button(Hit::Settings, 14, "Settings", WHITE)
         }
-        g.rect(406, 18, 1, 16, EDGE);
+        g.rect(362, 18, 1, 16, EDGE);
         button(Hit::Close, 20, "×", SUB);
     }
     if !g.visible(52, 488) {
@@ -219,7 +217,7 @@ fn layout(g: &Canvas, a: &App) {
         g.text(
             19,
             108,
-            420,
+            332,
             12,
             SUB,
             [
@@ -248,7 +246,7 @@ fn layout(g: &Canvas, a: &App) {
                         if a.pointer.pressed == hot {
                             0x404444
                         } else {
-                            0x303438
+                            fade(0x303438)
                         }
                     } else {
                         0x202225
@@ -258,8 +256,8 @@ fn layout(g: &Canvas, a: &App) {
             if on && !passive {
                 g.rect(14, y, 3, height - 1, YELLOW)
             }
-            g.text(22, mid + 6, 270, 16, WHITE, title);
-            g.text(22, mid + 30, 278, 13, SUB, desc);
+            g.text(22, mid + 6, 232, 15, WHITE, title);
+            g.text(22, mid + 30, 230, 13, SUB, desc);
             let warning = matches!(i, 11 | 17 | 29) || a.ask == Some(i);
             let value = if a.ask == Some(i) { "Konfirmasi" } else { &val };
             let col = if passive || value == "Nonaktif" {
@@ -269,26 +267,26 @@ fn layout(g: &Canvas, a: &App) {
             } else {
                 YELLOW
             };
-            let right = if passive { 435 } else { 410 };
+            let right = if passive { 391 } else { 366 };
             g.right(right, mid + 19, col, value);
             if !passive {
                 g.center(
-                    Area(412, y, 34, height - 1),
+                    Area(368, y, 34, height - 1),
                     18,
                     if hovered { YELLOW } else { SUB },
                     "›",
                 )
             }
-            g.rect(19, y + height - 1, 422, 1, EDGE)
+            g.rect(19, y + height - 1, 378, 1, EDGE)
         }
     } else {
-        g.rect(16, 62, 428, 36, ACTIVE);
+        g.rect(16, 62, 384, 36, ACTIVE);
         g.rect(16, 62, 3, 36, YELLOW);
         g.text(29, 68, 19, 16, YELLOW, ">");
         if a.query.is_empty() {
             g.text(50, 69, 285, 15, SUB, "Cari di riwayat");
             g.text(
-                375,
+                331,
                 72,
                 63,
                 12,
@@ -299,7 +297,7 @@ fn layout(g: &Canvas, a: &App) {
             g.text(
                 50,
                 68,
-                350,
+                306,
                 16,
                 WHITE,
                 &String::from_utf16_lossy(&a.query[a.query.len().saturating_sub(34)..]),
@@ -354,12 +352,12 @@ fn layout(g: &Canvas, a: &App) {
                     g.rect(
                         14,
                         y,
-                        432,
+                        388,
                         59,
                         if hot == Hit::Paste(row) && a.pointer.pressed == hot {
                             0x404344
                         } else {
-                            0x2a2e32
+                            fade(0x2a2e32)
                         },
                     )
                 }
@@ -394,7 +392,7 @@ fn layout(g: &Canvas, a: &App) {
                 g.text(
                     x,
                     y + 25,
-                    344 - x,
+                    300 - x,
                     16,
                     WHITE,
                     if hide {
@@ -414,11 +412,11 @@ fn layout(g: &Canvas, a: &App) {
                     if c.pin { YELLOW } else { SUB },
                 );
                 button(Hit::Delete(row), 18, "×", SUB);
-                g.rect(18, y + 59, 422, 1, EDGE)
+                g.rect(18, y + 59, 378, 1, EDGE)
             }
             if list.len() > 6 {
                 g.rect(
-                    453,
+                    409,
                     136 + 360 * a.top as i32 / list.len() as i32,
                     2,
                     2160 / list.len() as i32,
@@ -430,29 +428,51 @@ fn layout(g: &Canvas, a: &App) {
     if !g.visible(498, 41) {
         return;
     }
-    g.rect(1, 498, 458, 41, INK);
-    let info = if !a.status.is_empty() {
+    g.rect(1, 498, 414, 41, INK);
+    let info = if a.job.is_some() {
+        "Menyimpan…"
+    } else if !a.status.is_empty() {
         a.status
-    } else if a.settings_open {
-        "Tab  Menu    ↑↓  Pilih    Enter  Ubah    Esc  Kembali"
-    } else if a.paused {
-        "PAUSED  //  Salinan baru diabaikan"
-    } else if a.p.v[1] == 0 {
-        "Enter  Paste     Ctrl+P  Pin     F2  Settings"
     } else {
-        "Enter  Copy      Ctrl+P  Pin     F2  Settings"
+        match hot {
+            Hit::Close => "Esc  Sembunyikan panel",
+            Hit::Pause if a.paused => "Lanjutkan riwayat Relay",
+            Hit::Pause => "Abaikan salinan baru di Relay",
+            Hit::Settings => "F2  Buka Settings",
+            Hit::Delete(_) => "Delete  Hapus item ini",
+            Hit::Pin(j) => {
+                if a.list().get(a.top + j).is_some_and(|&i| a.h.0[i].pin) {
+                    "Ctrl+P  Lepas sematan"
+                } else {
+                    "Ctrl+P  Simpan setelah Relay ditutup"
+                }
+            }
+            Hit::Clear => "Hapus semua item tanpa pin",
+            Hit::ResetQuery => "Ctrl+L  Kosongkan pencarian",
+            Hit::History | Hit::Pinned => "Tab  Beralih antara Riwayat dan Pinned",
+            Hit::Setting(_) => "Klik untuk mengubah   ·   Esc  Kembali",
+            _ if a.settings_open => "Tab  Menu    ↑↓  Pilih    Enter  Ubah    Esc  Kembali",
+            _ if a.paused => "PAUSED  //  Salinan baru diabaikan",
+            _ if !a.query.is_empty() => "Ctrl+L  Reset    ↑↓  Pilih    Enter  Gunakan",
+            _ if a.p.v[1] == 0 => "Enter  Paste     Ctrl+P  Pin     F2  Settings",
+            _ => "Enter  Copy      Ctrl+P  Pin     F2  Settings",
+        }
     };
     g.text(
         18,
         510,
-        422,
+        if a.p.v[21] == 1 && !a.settings_open {
+            308
+        } else {
+            378
+        },
         12,
         if a.status.is_empty() { SUB } else { YELLOW },
         info,
     );
     if a.p.v[21] == 1 && !a.settings_open {
         g.text(
-            376,
+            332,
             510,
             74,
             12,
