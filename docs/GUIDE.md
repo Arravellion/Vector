@@ -1,95 +1,93 @@
 # Relay 0.2.3
 
-Pengelola clipboard lokal untuk Windows 10/11 x64. Implementasi Rust dan Win32/GDI berdasarkan fungsi VaultClip karya awmhathif (MIT). Panel gelap memakai aksen kuning #FFF700, garis diagonal, dan indeks monospasi. Tidak memerlukan layanan latar terpisah, WebView, atau .NET.
+A local clipboard manager for 64-bit Windows 10 and 11. It uses Rust and Win32/GDI and is based on the VaultClip functions by awmhathif (MIT). The dark panel uses a yellow accent (#FFF700), diagonal lines, and monospaced indexes. It does not require a background service, WebView, or .NET.
 
-## Perbarui dari 0.1.0 hingga 0.2.2
+## Updating from 0.1.0 through 0.2.2
 
-Keluar dari Relay lama lewat F2 → Tentang → Keluar dari Relay sebelum mengganti executable. Sematan versi lama dibaca langsung dari pins.bin. Riwayat biasa hilang saat keluar. Pilih folder tetap sebelum mengaktifkan startup. Jika memindahkan executable, matikan startup dahulu dan aktifkan lagi dari lokasi baru.
+Exit the old Relay with F2 → About → Exit Relay before replacing the executable. Pinned items from older versions are read directly from pins.bin. Regular history is lost when Relay exits. Choose a permanent folder before enabling startup. If you move the executable, turn off startup first, then enable it again from the new location.
 
-## Navigasi panel
+## Panel navigation
 
-Pause menghentikan pencatatan Relay sampai Resume dipilih. Tab Pinned hanya menampilkan sematan. Pilih Pin atau Unpin untuk mengubah status item. Tanda × pada baris menghapus item, sedangkan × di header menyembunyikan panel. Buka Settings melalui F2.
+Pause stops Relay from recording new items until you choose Resume. The Pinned tab shows only pinned items. Choose Pin or Unpin to change an item's status. The × on a row deletes the item. The × in the header hides the panel. Open Settings with F2.
 
-Garis kuning menunjukkan fokus keyboard. Latar abu-abu menandai target mouse. Tombol hapus berubah merah saat ditunjuk. Klik dibatalkan jika tombol mouse dilepas di luar target awal. Relay memakai notifikasi Windows saat kursor keluar tanpa timer hover. Panel hanya menggambar ulang area yang berubah saat hover.
+A yellow line shows keyboard focus. A gray background marks the mouse target. The delete button turns red when the pointer is over it. A click is canceled if the mouse button is released outside the original target. Relay uses Windows notifications for pointer movement and does not use hover timers. The panel redraws only the areas that change during hover.
 
-Uji manual pada skala Windows 100%, 125% dan 150%. Arahkan kursor dari Pin ke × lalu keluar panel, geser judul, coba lepas klik di celah, dan pastikan navigasi keyboard tetap berfungsi. Pratinjau menggunakan data simulasi dan font pengganti.
+Test manually at Windows scaling levels of 100%, 125%, and 150%. Move the pointer from Pin to ×, then out of the panel. Drag the title, try releasing a click in the gap, and make sure keyboard navigation still works. The preview uses simulated data and fallback fonts.
 
-## Ganti Win + V
+## Replace Win + V
 
-1. Buka Relay. Tekan F2 dan pilih Umum → Ganti Win + V. Nilai awal Nonaktif, termasuk saat memperbarui dari 0.2.0. Klik baris pertama sekali untuk mengaktifkan.
-2. Tutup pengaturan dan panel dengan Esc dua kali. Di aplikasi tujuan, tekan Win + V. Ctrl + Alt + V atau pintasan global yang dipilih tetap berfungsi.
-3. Matikan opsi atau pilih F2 → Tentang → Keluar dari Relay untuk mengembalikan Win + V ke Windows. Opsi aktif yang tersimpan diterapkan lagi saat Relay berjalan. Aktifkan Mulai bersama Windows bila diinginkan.
+1. Open Relay. Press F2 and choose Umum (General) → Ganti Win + V (Replace Win + V). The setting starts as Nonaktif (Off), including after updating from 0.2.0. Click the first row once to turn it on.
+2. Close Settings and the panel with Esc twice. In the destination app, press Win + V. Ctrl + Alt + V and any selected global shortcut continue to work.
+3. Turn the option off or choose F2 → Tentang (About) → Keluar dari Relay (Exit Relay) to restore the Windows Win + V shortcut. A saved, enabled option is applied again while Relay is running. Enable Mulai bersama Windows (Start with Windows) if you want it to start automatically.
 
-Relay tidak mengubah pengaturan riwayat Windows, registry shortcut, atau proses Explorer. Riwayat Windows bisa tetap merekam salinan secara terpisah. Baris Clipboard Windows membuka pengaturan sistem. Jangan aktifkan pemetaan Win + V lain bersamaan.
+Relay does not change Windows history settings, shortcut registry entries, or the Explorer process. Windows Clipboard History may still record copies separately. The Windows Clipboard row opens the Windows settings page. Do not enable another Win + V mapping at the same time.
 
-Saat opsi aktif, thread khusus menunggu pesan Windows tanpa polling. Hook WH_KEYBOARD_LL hanya memproses transisi tombol V fisik. Tidak ada pencatatan ketikan. Kode mengabaikan input sintetis, melewatkan kombinasi dengan Ctrl, Shift atau Alt, dan menahan pengulangan hingga V dilepas. Seperti VaultClip, Relay mengirim pasangan tombol virtual 0xE8 untuk menghindari terbukanya Start. Setelah pesan berhasil masuk antrean Relay, tombol V tidak diteruskan ke Windows, termasuk saat pengiriman 0xE8 gagal. Jika pesan gagal masuk antrean, pintasan diteruskan ke Windows. Aplikasi dengan hak akses lebih tinggi atau alat pemetaan lain dapat memengaruhi hasil.
+When this option is enabled, a dedicated thread waits for Windows messages without polling. The WH_KEYBOARD_LL hook processes only physical transitions of the V key. It does not record typing. The code ignores synthetic input, skips combinations with Ctrl, Shift, or Alt, and holds repeated input until V is released. Like VaultClip, Relay sends a pair of virtual 0xE8 key events to avoid opening Start. After a message successfully enters Relay's queue, the V key is not passed to Windows, even if sending 0xE8 fails. If the message cannot enter the queue, the shortcut is passed to Windows. Apps with higher privileges or other mapping tools may affect the result.
 
-Uji manual di Windows dengan Notepad. Periksa Win kiri dan kanan, tahan V, lepaskan Win sebelum V, lalu coba Ctrl + V, Win saja, serta Win + E. Pastikan hanya satu panel muncul, Start tidak muncul setelah kombinasi, pilihan tersimpan saat diluncurkan kembali, dan Win + V bawaan kembali setelah keluar. Bandingkan Measure-Relay.ps1 dengan opsi aktif dan nonaktif.
+Test manually in Windows with Notepad. Check the left and right Win keys, hold V, release Win before V, and then try Ctrl + V, Win alone, and Win + E. Make sure only one panel appears, Start does not open after the combination, the setting remains saved after restarting, and the built-in Win + V shortcut works again after exiting. Compare Measure-Relay.ps1 with the option both enabled and disabled.
 
-## Posisi dan pengaturan
+## Position and settings
 
-Seret area RELAY atau ruang kosong di antara logo dan Pause. Setelah dilepas, panel menyimpan koordinat dan memakai mode Terakhir. Tekan F2 atau klik Settings, lalu Tampilan untuk memilih Dekat kursor atau Tengah layar. Atur ulang posisi menempatkan panel di tengah monitor aktif. Jika monitor dilepas, koordinat dibatasi ke area kerja yang tersedia. Panel tetap berukuran 460 × 540 unit logis.
+Drag the RELAY area or the empty space between the logo and Pause. After releasing, the panel saves its position and uses Terakhir (Last position) mode. Press F2 or click Settings, then Tampilan (Display), to choose Dekat kursor (Near cursor) or Tengah layar (Center screen). Reset position places the panel in the center of the active monitor. If a monitor is disconnected, the position is limited to the available work area. The panel remains 460 × 540 logical units in size.
 
-Klik baris untuk mengganti pilihan. Tab atau panah horizontal berpindah kategori, ↑ dan ↓ memilih baris, Enter mengubah opsi, Esc kembali. Pengaturan langsung tersimpan di %LOCALAPPDATA%\RelayClip\settings.dat.
+Click a row to change an option. Tab or the left and right arrow keys move between categories. ↑ and ↓ select a row, Enter changes an option, and Esc goes back. Settings are saved immediately to %LOCALAPPDATA%\RelayClip\settings.dat.
 
-- Umum — empat pilihan pintasan global, tempel otomatis, startup latar belakang melalui Run akun pengguna, bunyi sistem, jeda, dan tautan ke pengaturan clipboard Windows. Pintasan yang sudah dipakai akan dilewati saat mengganti pilihan.
-- Privasi — samarkan pratinjau tertentu, pilih format yang direkam, edit exclude.txt (UTF-8, satu nama executable per baris, simpan lalu aktifkan kembali Relay), bersihkan item biasa atau semua item aktif. Penyaringan bergantung pada identifikasi aplikasi sumber. Masking tidak mencegah perekaman atau penempelan.
-- Data — 10/20/25 item, 4/8/16 MiB, batas tiap salinan 1/4/8/16 MiB, kedaluwarsa setelah 15 menit, 1 jam, 12 jam, atau tidak pernah. Batas terkecil berlaku. Pilihan yang mengorbankan sematan dilewati.
-- Cadangan lokal — simpan sematan terenkripsi ke pins.backup dalam folder data. Pemulihan mengganti seluruh riwayat aktif. Gunakan akun Windows yang sama di komputer yang sama. Cadangan tetap ada setelah Hapus semua item. Hapus juga file cadangan bila diperlukan.
-- Tampilan — posisi, perilaku saat fokus berpindah, selalu di atas, sampel RAM dan miniatur. Dua opsi fokus dan selalu di atas dapat diatur terpisah. Pengaturan tetap terbuka saat fokus berpindah.
-- Tentang — versi, ukuran data, sampel memori, folder dan keluar. Pratinjau adalah simulasi dengan data contoh. Nilai RAM pada gambar bukan pengukuran.
+- Umum (General) — four global shortcut options, automatic paste, background startup through the current Windows account's Run entry, system sounds, Pause, and a link to Windows clipboard settings. Shortcuts that are already in use are skipped when you change the option.
+- Privasi (Privacy) — hide selected previews, choose which formats are recorded, edit exclude.txt (UTF-8, one executable name per line, save it, then restart Relay), or clear regular items or all active items. Filtering depends on identifying the source app. Masking does not prevent recording or pasting.
+- Data — 10, 20, or 25 items; 4, 8, or 16 MiB; 1, 4, 8, or 16 MiB per copy; and expiration after 15 minutes, 1 hour, 12 hours, or never. The smallest limit applies. Options that would affect pinned items are skipped.
+- Cadangan lokal (Local backup) — save encrypted pins to pins.backup in the data folder. Restore replaces the entire active history. Use the same Windows account on the same computer. Backups remain after Hapus semua item (Clear all items). Delete the backup file too if it is no longer needed.
+- Tampilan (Display) — position, behavior when focus changes, always-on-top, RAM samples, and thumbnails. The focus behavior and always-on-top options can be set separately. Settings remain open when focus changes.
+- Tentang (About) — version, data size, memory samples, data folder, and exit. Previews are simulations with example data. RAM values shown in images are not measurements.
 
-## Pakai
+## Using Relay
 
-1. Ekstrak ZIP lalu buka Relay.exe. Program portabel ini belum ditandatangani. Tutup panel dengan Esc. Relay tetap berjalan tanpa ikon tray. Jalankan Relay.exe lagi untuk membuka panel.
-2. Salin teks atau gambar. Pada aplikasi tujuan, tekan Ctrl+Alt+V. Win+V juga tersedia jika diaktifkan. Jika pintasan dipakai aplikasi lain, jalankan Relay.exe --settings untuk mengubahnya.
-3. Ketik untuk mencari. Pilih menggunakan panah, roda mouse, Home atau End. Klik isi baris atau tekan Enter untuk menempel. Jika fokus gagal kembali atau aplikasi tujuan berjalan sebagai administrator, tempel manual dengan Ctrl+V.
-4. Klik Pause untuk menjeda. Untuk keluar, tekan F2 → Tentang → Keluar dari Relay atau jalankan Relay.exe --quit. Untuk menghapus aplikasi, matikan opsi mulai bersama Windows, keluar lalu hapus folder program. Sematan disimpan terpisah.
+1. Extract the ZIP and open Relay.exe. This portable app is unsigned. Close the panel with Esc. Relay continues running without a tray icon. Run Relay.exe again to reopen the panel.
+2. Copy text or an image. In the destination app, press Ctrl+Alt+V. Win+V is also available if enabled. If another app uses the shortcut, run Relay.exe --settings to change it.
+3. Type to search. Select an item with the arrow keys, mouse wheel, Home, or End. Click the row or press Enter to paste. If Relay cannot return focus or the destination app is running as administrator, paste manually with Ctrl+V.
+4. Click Pause to stop recording. To quit, press F2 → Tentang (About) → Keluar dari Relay (Exit Relay) or run Relay.exe --quit. To remove Relay, disable Mulai bersama Windows (Start with Windows), quit Relay, and delete the program folder. Pinned items are stored separately.
 
-| Tombol | Aksi |
+| Key | Action |
 |---|---|
-| Ctrl+C | Salin item tanpa menempel |
-| Ctrl+P | Semat atau lepas |
-| Tab | Ganti antara riwayat dan sematan |
-| Ctrl+L | Kosongkan pencarian |
-| Delete atau × pada baris | Hapus item langsung, termasuk sematan |
-| Hapus riwayat lalu konfirmasi | Hapus seluruh item biasa, termasuk di luar hasil pencarian |
+| Ctrl+C | Copy an item without pasting it |
+| Ctrl+P | Pin or unpin an item |
+| Tab | Switch between history and pins |
+| Ctrl+L | Clear the search |
+| Delete or × on a row | Delete an item directly, including pinned items |
+| Clear history, then confirm | Delete all regular items, including items outside the search results |
 
-## Batas dan privasi
+## Limits and privacy
 
-- Pemantauan dimulai ketika program dibuka. Batas maksimum 25 item dan 16 MiB gabungan data mentah. Label, buffer sementara dan memori Windows di luar batas ini. Sematan penuh dapat menghalangi item baru.
-- Mendukung Unicode sampai 65.536 unit UTF-16 dan DIB BI_RGB 24/32 bit dengan header 40 byte. Teks didahulukan bila kedua format tersedia. Gambar besar dan format lain dapat dilewati. Tempel menggunakan satu format sehingga format kaya hilang.
-- Riwayat biasa hilang saat proses berakhir. Sematan dienkripsi melalui Windows DPAPI untuk akun aktif di %LOCALAPPDATA%\RelayClip\pins.bin. Hapus folder data saat Relay berhenti untuk membuang sematan. Arsip VaultClip lama tidak dimigrasikan.
-- Relay memeriksa penanda pengecualian Windows dan sebagian nama proses pengelola sandi. Rahasia yang disalin dari sumber lain masih dapat terekam. Gunakan Jeda sebelum menyalin rahasia. Pembersihan hanya berlaku di Relay. Clipboard Windows, riwayat Win+V dan sinkronisasi sistem terpisah.
-- Versi ini tidak menyertakan editor, kategori folder, pergantian tema, atau frasa sandi utama. Tidak ada penguncian panel. Pencarian memakai input keyboard langsung tanpa kontrol IME khusus.
+- Monitoring starts when the app opens. The limits are 25 items and 16 MiB of combined raw data. Labels, temporary buffers, and Windows memory are outside these limits. A full pin store can prevent new items from being added.
+- Relay supports Unicode text up to 65,536 UTF-16 units and 24/32-bit BI_RGB DIB images with 40-byte headers. Text is preferred if both formats are available. Large images and other formats may be skipped. Pasting uses one format, so rich text formatting is lost.
+- Regular history is lost when the process exits. Pins are encrypted with Windows DPAPI for the active account and stored in %LOCALAPPDATA%\RelayClip\pins.bin. Delete the data folder while Relay is stopped to remove pins. Old VaultClip archives are not migrated.
+- Relay checks Windows exclusion markers and some password-manager process names. Secrets copied from other sources may still be recorded. Use Pause before copying a secret. Cleanup applies only inside Relay. Windows Clipboard, Win+V history, and system sync are separate.
+- This version does not include an editor, folder categories, theme switching, or a master password phrase. The panel cannot be locked. Search uses direct keyboard input without a special IME control.
 
-## Verifikasi
+## Verification
 
-Gunakan Rust stable Windows x64 dan MSVC Build Tools dengan Windows SDK. Jalankan dari direktori proyek.
+Use stable Rust for Windows x64 and MSVC Build Tools with the Windows SDK. Run the commands from the project directory.
 
 ~~~powershell
 cargo test --locked
 cargo build --release --locked
 ~~~
 
-Hasil lokal berada di target\release\relay-clip.exe. Workflow Windows mencakup uji DPAPI. Paket portabel pengembangan dikompilasi silang dengan Rust 1.88. GitHub Actions memakai MSVC. 22 uji logika lulus di Linux. Integrasi Windows belum diuji langsung.
+The local executable is written to target\release\relay-clip.exe. The Windows workflow includes DPAPI tests. The portable development package is cross-compiled with Rust 1.88. GitHub Actions uses MSVC. 22 logic tests pass on Linux. Windows integration has not been tested directly.
 
-Uji manual dengan Notepad dan Paint. Periksa tempel teks Unicode, gambar, pencarian, Pause, dan pembersihan. Sematkan satu item, keluar dari Relay lalu buka kembali. Hanya sematan yang seharusnya tersisa.
+Test manually with Notepad and Paint. Check Unicode text and image pasting, search, Pause, and cleanup. Pin one item, quit Relay, and open it again. Only pinned items should remain.
 
-Jalankan skrip berikut dari PowerShell ketika panel tersembunyi, lalu ulangi sambil menyalin gambar. CPU dinormalisasi terhadap jumlah prosesor logis. Puncak RAM berasal dari sampel tiap detik.
+Run the following script from PowerShell while the panel is hidden, then repeat it while copying images. CPU use is normalized against the number of logical processors. The RAM peak comes from samples taken once per second.
 
 ~~~powershell
 .\Measure-Relay.ps1 -Seconds 30
 ~~~
 
+## Windows position test
 
-## Uji posisi Windows
+Drag the panel to a second monitor and release it. Press Esc and open the panel again. Quit and restart Relay to check whether the position is saved. Disconnect the second monitor and reopen the panel. Also test cursor mode, center-screen mode, focus behavior, backup restore with sample data, and startup at sign-in. Local tests cover position calculations and serialization. Dragging, hotkeys, startup, DPAPI, and actual RAM/CPU use still need direct testing on Windows.
 
-Seret panel ke monitor kedua, lepaskan, tekan Esc lalu buka ulang. Keluar dan mulai lagi untuk mengecek persistensi. Lepas monitor kedua dan buka panel kembali. Uji juga mode kursor, tengah layar, fokus, pemulihan cadangan dengan data contoh, serta startup saat masuk Windows. Pengujian lokal mencakup perhitungan koordinat dan serialisasi. Drag, hotkey, startup, DPAPI serta penggunaan RAM/CPU aktual masih perlu pengujian langsung di Windows.
+## No-tray controls
 
+Run Relay.exe again to open the active instance. The --settings argument opens Settings, --quit stops Relay, and --background starts Relay in hidden mode. The older --tray argument is only an alias for --background. Old startup entries continue to work if the executable location is unchanged. Before testing, close VaultClip and older Relay versions.
 
-## Kontrol tanpa tray
-
-Jalankan Relay.exe lagi untuk membuka instance yang sudah aktif. Argumen --settings membuka Settings, --quit menghentikan Relay dan --background memulai aplikasi tersembunyi. Argumen lama --tray hanya menjadi alias --background. Startup versi lama tetap bekerja bila lokasi executable tidak berubah. Saat menjalankan pengujian, tutup VaultClip dan Relay versi lama terlebih dahulu.
-
-Untuk memeriksa file sebelum menjalankan, bandingkan keluaran Get-FileHash .\Relay.exe -Algorithm SHA256 dengan SHA256SUMS. Binary belum ditandatangani.
+To inspect the executable before running it, compare the output of Get-FileHash .\Relay.exe -Algorithm SHA256 with SHA256SUMS. The binary is not signed.

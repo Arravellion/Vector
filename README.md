@@ -9,7 +9,7 @@
 
 ![Relay history and settings panels with sample clipboard entries](docs/Panel.png)
 
-[View all panels](docs/Preview.png) · [User guide (Indonesian)](docs/GUIDE.md) · [Release notes](https://github.com/VFadhila97/Relay/releases)
+[View all panels](docs/Preview.png) · [User guide](docs/GUIDE.md) · [Release notes](https://github.com/VFadhila97/Relay/releases)
 
 ## 01 // Quick start
 
