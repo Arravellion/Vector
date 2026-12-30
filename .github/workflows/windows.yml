@@ -16,6 +16,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Check Rust formatting
         shell: pwsh
         run: |
@@ -85,10 +86,12 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
         run: |
-          import hashlib, os, zipfile
+          import hashlib, os, zipfile, subprocess, sys
           from pathlib import Path
           out = Path("release")
           out.mkdir(exist_ok=True)
+          with (out / "notes.md").open("wb") as notes:
+              subprocess.run([sys.executable, "-X", "utf8", ".github/scripts/release_notes.py", os.environ["TAG"]], stdout=notes, check=True)
           archive = out / f"Relay-{os.environ['TAG']}-win64.zip"
           files = ["Relay.exe", "GUIDE.md", "Measure-Relay.ps1", "LICENSE", "SHA256SUMS"]
           with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
@@ -134,5 +137,6 @@ jobs:
           if [[ "${TAG%%+*}" == *-* ]]; then
             flags+=(--prerelease --latest=false)
           fi
-          gh release create "$TAG" --verify-tag --generate-notes --title "Relay $TAG" \
+          test -s notes.md
+          gh release create "$TAG" --verify-tag --generate-notes --notes "$(cat notes.md)" --title "Relay $TAG" \
             "${flags[@]}" "Relay-$TAG-win64.zip" SHA256SUMS.txt

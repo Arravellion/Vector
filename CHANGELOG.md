@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.3.0
+
+### Clipboard and shortcuts
+
+- Press **Win + V** once to open Relay and again to hide it. Enable the shortcut in **F2 → Umum → Ganti Win + V**.
+- Place the panel near the text caret. Relay falls back to the mouse pointer when the active app does not expose a caret.
+- A single-instance guard prevents two simultaneous launches from registering competing shortcuts.
+
+### Interface and performance
+
+- The narrower 416-unit panel scales per monitor and shows context-sensitive keyboard hints.
+- Search results are cached. Relay creates up to six image previews on demand and releases drawing resources when the panel closes.
+- Pin saves, backups and restores run in the background so the panel can still respond during disk operations.
+
+### Upgrade
+
+- Quit the previous build before replacing Relay.exe. Existing pins and preferences are retained.
+
+## 0.2.4
+
+- Search copied text and images, pin items for later, and paste into the previous app with **Ctrl + Alt + V**.
+- Run Relay without a tray icon. Reopen the panel by launching Relay.exe again.
+- Download the portable Windows x64 ZIP and verify it with the accompanying SHA-256 checksum.
+- Version tags now trigger automated Windows tests, packaging and publication to GitHub Releases.
+
 ## 0.2.3
 
 - Ikon dan menu tray dihapus. Jalankan Relay.exe lagi untuk membuka panel, termasuk jika shortcut lain sedang dipakai.

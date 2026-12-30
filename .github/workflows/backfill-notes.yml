@@ -1,0 +1,38 @@
+name: Complete early release notes
+on:
+  push:
+    branches: [main]
+    paths: ['CHANGELOG.md', '.github/workflows/backfill-notes.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  backfill:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Add descriptions only to unchanged link-only releases
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          for tag in v0.2.4 v0.3.0; do
+            expected="**Full Changelog**: https://github.com/$GH_REPO/commits/v0.2.4"
+            if [[ "$tag" == v0.3.0 ]]; then
+              expected="**Full Changelog**: https://github.com/$GH_REPO/compare/v0.2.4...v0.3.0"
+            fi
+            body=$(gh release view "$tag" --json body --jq .body)
+            if [[ "$body" != "$expected" ]]; then
+              echo "Skipping $tag because its description has changed."
+              continue
+            fi
+            python3 .github/scripts/release_notes.py "$tag" > notes.md
+            printf '\n%s\n' "$body" >> notes.md
+            gh release edit "$tag" --notes-file notes.md
+          done
