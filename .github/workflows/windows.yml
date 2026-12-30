@@ -1,12 +1,15 @@
 name: Relay Windows
 on:
   push:
+    branches: ['**']
+    tags: ['v[0-9]*', '[0-9]*']
   pull_request:
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   windows:
+    if: github.event_name != 'push' || !github.event.deleted
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -18,6 +21,35 @@ jobs:
         run: |
           $sources = (Get-ChildItem src -Filter *.rs).FullName
           rustfmt --edition 2021 --check $sources
+      - name: Set version from the release tag
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        shell: python
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          import os, re, tomllib
+          from pathlib import Path
+          tag = os.environ["TAG"]
+          num = r"(?:0|[1-9][0-9]*)"
+          pre = rf"(?:{num}|[0-9]*[A-Za-z-][A-Za-z0-9-]*)"
+          meta = r"[A-Za-z0-9-]+"
+          version = tag.removeprefix("v")
+          if not re.fullmatch(rf"{num}[.]{num}[.]{num}(?:-{pre}(?:[.]{pre})*)?(?:[+]{meta}(?:[.]{meta})*)?", version):
+              raise SystemExit("Expected a SemVer tag such as v1.2.3 or v1.2.3-rc.1")
+          manifest = Path("Cargo.toml")
+          original = tomllib.loads(manifest.read_text(encoding="utf-8"))["package"]["version"]
+          for path in (manifest, Path("Cargo.lock")):
+              data = path.read_text(encoding="utf-8")
+              pattern = r'(?m)^(name *= *"relay-clip" *\nversion *= *")' + re.escape(original) + '"'
+              data, count = re.subn(pattern, lambda m: m[1] + version + '"', data)
+              if count != 1:
+                  raise SystemExit(f"Could not update Relay version in {path}")
+              path.write_text(data, encoding="utf-8")
+          # Support projects still using the 0.2.3 About label.
+          layout = Path("src/layout.rs")
+          data = layout.read_text(encoding="utf-8")
+          if '"v0.2.3".into()' in data:
+              layout.write_text(data.replace('"v0.2.3".into()', f'"v{version}".into()'), encoding="utf-8")
       - run: cargo test --locked
       - run: cargo build --release --locked
       - name: Prepare portable files
@@ -44,7 +76,66 @@ jobs:
             if (!$p.HasExited) { $p.Kill() }
           }
       - uses: actions/upload-artifact@v4
+        if: github.event_name != 'push' || github.ref_type != 'tag'
         with:
           name: Relay-win64
           path: dist/
           if-no-files-found: error
+
+      - name: Package portable ZIP and SHA-256
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        shell: python
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          import hashlib, os, zipfile
+          from pathlib import Path
+          out = Path("release")
+          out.mkdir(exist_ok=True)
+          archive = out / f"Relay-{os.environ['TAG']}-win64.zip"
+          files = ["Relay.exe", "GUIDE.md", "Measure-Relay.ps1", "LICENSE", "SHA256SUMS"]
+          with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+              for name in files:
+                  z.write(Path("dist") / name, name)
+          with zipfile.ZipFile(archive) as z:
+              if z.testzip() is not None:
+                  raise SystemExit("ZIP integrity check failed")
+              expected = z.read("SHA256SUMS").decode("ascii").split()[0]
+              if hashlib.sha256(z.read("Relay.exe")).hexdigest() != expected:
+                  raise SystemExit("Relay.exe checksum mismatch")
+          digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+          (out / "SHA256SUMS.txt").write_text(f"{digest}  {archive.name}\n", encoding="ascii", newline="\n")
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        with:
+          name: release-assets
+          path: release/
+          if-no-files-found: error
+  publish:
+    needs: windows
+    if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-assets
+          path: release
+      - name: Verify and publish GitHub Release
+        working-directory: release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          sha256sum --check SHA256SUMS.txt
+          flags=()
+          if [[ "${TAG%%+*}" == *-* ]]; then
+            flags+=(--prerelease --latest=false)
+          fi
+          gh release create "$TAG" --verify-tag --generate-notes --title "Relay $TAG" \
+            "${flags[@]}" "Relay-$TAG-win64.zip" SHA256SUMS.txt
