@@ -13,15 +13,32 @@ impl SearchCache {
             return;
         }
         let folded = String::from_utf16_lossy(query).to_lowercase();
-        let narrow = self.valid && self.flags == (only, mask) && folded.starts_with(&self.folded);
+        let narrow = self.valid
+            && self.flags == (only, mask)
+            && !folded.contains('#')
+            && folded.starts_with(&self.folded);
         if !narrow {
             self.result.clear();
             self.result.extend(0..h.0.len());
         }
         self.result.retain(|&i| {
             let c = &h.0[i];
-            (!only || c.pin)
-                && (folded.is_empty() || (!(mask && c.private) && matches_label(&c.label, &folded)))
+            if only && !c.pin {
+                return false;
+            }
+            if folded.is_empty() {
+                return true;
+            }
+            if mask && c.private {
+                return false;
+            }
+            folded.split_whitespace().all(|q| match q {
+                "#image" | "#gambar" => c.format == 8,
+                "#text" | "#teks" => c.format == 13,
+                "#pin" => c.pin,
+                "#link" => c.label.starts_with("http://") || c.label.starts_with("https://"),
+                _ => matches_label(&c.label, q),
+            })
         });
         self.folded = folded;
         self.key.clear();
@@ -132,5 +149,19 @@ mod cache_tests {
         c.valid = false;
         c.refresh(&h, &[97], true, true);
         assert_eq!(c.result, [0]);
+    }
+}
+#[cfg(test)]
+#[test]
+fn smart_search() {
+    let mut h = History::default();
+    let mut s = SearchCache::default();
+    let mut c = Clip::new(13, vec![65, 0, 0, 0]).unwrap();
+    c.label = "https://example.com/notes".into();
+    c.pin = true;
+    h.add(c);
+    for q in ["#l", "#link", "#link notes #pin", "notes example", "#image"] {
+        s.refresh(&h, &q.encode_utf16().collect::<Vec<_>>(), false, true);
+        assert_eq!(s.result.len(), usize::from(q != "#l" && q != "#image"));
     }
 }

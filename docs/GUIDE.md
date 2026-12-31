@@ -10,11 +10,18 @@ For portable use, extract the ZIP to a permanent folder. Disable startup before 
 
 ## Panel size and language
 
-**F2 → Display → Panel size** cycles through Compact (347 × 450), Medium (381 × 495) and Large (416 × 540) at 100% scaling. The panel follows monitor DPI. Choose **F2 → General → Language** to switch between English (default) and Indonesian without restarting. Earlier settings, including Win + V, are read on upgrade.
+**F2 → Display → Panel size** cycles through Compact (347 × 450), Medium (381 × 495) and Large (416 × 540) at 100% scaling. The panel follows monitor DPI. Choose **F2 → General → Language** to switch between English (default) and Indonesian without restarting. Setup keeps existing preferences unless you select a setting on its final screen.
 
 ## Panel navigation
 
-Pause stops Relay from recording new items until you choose Resume. The Pinned tab shows only pinned items. Choose Pin or Unpin to change an item's status. The × on a row deletes the item. The × in the header hides the panel. Open Settings with F2.
+- **F3** previews the selected image or the beginning of a text clip. Masked items and disabled thumbnails stay hidden. Press Esc to return.
+- **F4** hides the panel contents and pauses capture until you press F4 again or exit Relay. The previous pause preference still applies. Windows history remains independent.
+- Combine keywords with **#image**, **#text**, **#link** and **#pin**. Tab opens Favorites.
+- Select **F2 → About → Updates** to contact GitHub and compare the latest release. Select Open to review an available release. No clipboard data is sent.
+- Panel motion respects Windows animation settings. The animation stops after 160 ms.
+
+
+Pause stops Relay from recording new items until you choose Resume. The Favorites tab shows only pinned items. Choose Pin or Unpin to change an item's status. The × on a row deletes the item. The × in the header hides the panel. Open Settings with F2.
 
 A yellow line shows keyboard focus. A gray background marks the mouse target. The delete button turns red when the pointer is over it. A click is canceled if the mouse button is released outside the original target. Relay uses Windows notifications for pointer movement and does not use hover timers. The panel redraws only the areas that change during hover.
 
@@ -22,7 +29,7 @@ Test manually at Windows scaling levels of 100%, 125%, and 150%. Move the pointe
 
 ## Replace Win + V
 
-1. Open Relay. Press F2 and choose Umum (General) → Ganti Win + V (Replace Win + V). The setting starts as Nonaktif (Off), including after updating from 0.2.0. Click the first row once to turn it on.
+1. Leave **Launch Relay and enable Win + V** selected at the end of setup. Select **Also start Relay at sign-in** if you want automatic startup. Fresh profiles default to Win + V. Existing portable users can enable it under F2 → General → Replace Win + V.
 2. Close Settings and the panel with Esc twice. In the destination app, press Win + V. Ctrl + Alt + V and any selected global shortcut continue to work.
 3. Turn the option off or choose F2 → Tentang (About) → Keluar dari Relay (Quit Relay) to restore the Windows Win + V shortcut. A saved, enabled option is applied again while Relay is running. Enable Mulai bersama Windows (Start with Windows) if you want it to start automatically.
 
@@ -40,7 +47,7 @@ Click a row to change an option. Tab or the left and right arrow keys move betwe
 
 - Umum (General) — four global shortcut options, automatic paste, background startup through the current Windows account's Run entry, system sounds, Pause and language. Shortcuts that are already in use are skipped when you change the option.
 - Privasi (Privacy) — open Windows clipboard settings, hide selected previews, choose which formats are recorded, edit exclude.txt (UTF-8, one executable name per line, save it, then reopen the panel), or clear regular items or all active items. Filtering depends on identifying the source app. Masking does not prevent recording or pasting.
-- Data — 10, 20, or 25 items; 4, 8, or 16 MiB; 1, 4, 8, or 16 MiB per copy; and expiration after 15 minutes, 1 hour, 12 hours, or never. The smallest limit applies. Options that would affect pinned items are skipped.
+- Data — 10, 20, or 25 items; 4, 8, 16 or 48 MiB total, with 1, 4, 8, 16 or 40 MiB per copy; and expiration after 15 minutes, 1 hour, 12 hours, or never. The smallest limit applies. Options that would affect pinned items are skipped.
 - Cadangan lokal (Local backup) — save encrypted pins to pins.backup in the data folder. Restore replaces the entire active history. Use the same Windows account on the same computer. Backups remain after Hapus semua item (Clear all items). Delete the backup file too if it is no longer needed.
 - Tampilan (Display) — position, behavior when focus changes, always-on-top, RAM samples, and thumbnails. The focus behavior and always-on-top options can be set separately. Settings remain open when focus changes.
 - Tentang (About) — version, data size, memory samples, data folder, and exit. Previews are simulations with example data. RAM values shown in images are not measurements.
@@ -64,8 +71,8 @@ Click a row to change an option. Tab or the left and right arrow keys move betwe
 
 ## Limits and privacy
 
-- Monitoring starts when the app opens. The limits are 25 items and 16 MiB of combined raw data. Labels, temporary buffers, and Windows memory are outside these limits. A full pin store can prevent new items from being added.
-- Relay supports Unicode text up to 65,536 UTF-16 units and 24/32-bit BI_RGB DIB images with 40-byte headers. Text is preferred if both formats are available. Large images and other formats may be skipped. Pasting uses one format, so rich text formatting is lost.
+- Monitoring starts when the app opens. The limits are 25 items and 48 MiB of combined raw data. Labels, temporary buffers, and Windows memory are outside these limits. A full pin store can prevent new items from being added.
+- Relay supports Unicode text up to 65,536 UTF-16 units and static PNG and common 24/32-bit DIB and DIBV5 images. Images take priority over text. Relay pastes images as BI_RGB bitmaps. Transparency may change. The default 40 MiB per item fits a 3840 × 2160 screenshot. A lower custom limit still applies. Large images and other formats may be skipped. Pasting uses one format, so rich text formatting is lost.
 - Regular history is lost when the process exits. Pins are encrypted with Windows DPAPI for the active account and stored in %LOCALAPPDATA%\RelayClip\pins.bin. Delete the data folder while Relay is stopped to remove pins. Old VaultClip archives are not migrated.
 - Relay checks Windows exclusion markers and some password-manager process names. Secrets copied from other sources may still be recorded. Use Pause before copying a secret. Cleanup applies only inside Relay. Windows Clipboard, Win+V history, and system sync are separate.
 - This version does not include an editor, folder categories, theme switching, or a master password phrase. The panel cannot be locked. Search uses direct keyboard input without a special IME control.

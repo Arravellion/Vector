@@ -156,17 +156,50 @@ unsafe fn capture(hwnd: HWND, p: &Prefs, excluded: &[String]) -> Result<Option<C
             }
         }
     }
-    for (f, n) in [(13, 131088), (8, LIMIT)] {
-        if (f == 13 && p.v[7] == 1) || (f == 8 && p.v[8] == 1) {
-            continue;
-        }
-        if IsClipboardFormatAvailable(f) != 0 {
-            if let Some(c) = read(f, n.min(p.single())).and_then(|v| Clip::new(f, v)) {
-                return Ok(Some(c));
+    let mut busy = false;
+    let mut png = None;
+    if p.v[8] == 0 {
+        for f in [
+            8,
+            17,
+            RegisterClipboardFormatW(w!("PNG")),
+            RegisterClipboardFormatW(w!("image/png")),
+        ] {
+            if f == 0 || IsClipboardFormatAvailable(f) == 0 {
+                continue;
+            }
+            let Some(bytes) = read(f, p.single() + 256) else {
+                busy |= GetClipboardData(f).is_null();
+                continue;
+            };
+            if f != 8 && f != 17 {
+                png = Some(bytes);
+                break;
+            }
+            let image = normalize(bytes);
+            if let Some(data) = image.filter(|b| b.len() <= p.single()) {
+                drop(_guard);
+                return Ok(Clip::new(8, data));
             }
         }
     }
-    Ok(None)
+    let text = if p.v[7] == 0 && IsClipboardFormatAvailable(13) != 0 {
+        let data = read(13, 131088);
+        if data.is_none() {
+            busy |= GetClipboardData(13).is_null();
+        }
+        data
+    } else {
+        None
+    };
+    drop(_guard);
+    if let Some(data) = png.and_then(|bytes| decode_png(&bytes, p.single())) {
+        return Ok(Clip::new(8, data));
+    }
+    if busy {
+        return Err(());
+    }
+    Ok(text.and_then(|data| Clip::new(13, data)))
 }
 unsafe fn write(hwnd: HWND, c: &Clip) -> bool {
     if OpenClipboard(hwnd) == 0 {
@@ -226,10 +259,16 @@ struct App {
     query: Vec<u16>,
     only: bool,
     paused: bool,
+    privacy: bool,
+    preview: bool,
+    motion: Option<(std::time::Instant, i32, i32, i32)>,
+    checking: bool,
+    newer: bool,
     pos: usize,
     top: usize,
     target: HWND,
     own: u32,
+    seen: u32,
     retry: u8,
     pending: u8,
     status: &'static str,
@@ -270,6 +309,7 @@ impl App {
         KillTimer(w, 2);
         self.pending = 0;
         self.target = GetForegroundWindow();
+        self.preview = false;
         self.query.clear();
         self.pos = 0;
         self.top = 0;
@@ -283,6 +323,42 @@ impl App {
         }
         self.expiry(w);
         self.place(w);
+        KillTimer(w, 4);
+        self.motion = None;
+        let mut enabled: i32 = 0;
+        if SystemParametersInfoW(
+            SPI_GETCLIENTAREAANIMATION,
+            0,
+            (&mut enabled as *mut i32).cast(),
+            0,
+        ) != 0
+            && enabled != 0
+        {
+            let mut r = zeroed();
+            GetWindowRect(w, &mut r);
+            let (area, d) = work_area(POINT {
+                x: r.left,
+                y: r.top,
+            });
+            let step = px(14, d);
+            let offset = if area.bottom - r.bottom >= step {
+                step
+            } else {
+                -(r.top - area.top).clamp(0, step)
+            };
+            if offset != 0 && SetTimer(w, 4, 15, None) != 0 {
+                self.motion = Some((std::time::Instant::now(), r.left, r.top, offset));
+                SetWindowPos(
+                    w,
+                    nil(),
+                    r.left,
+                    r.top + offset,
+                    0,
+                    0,
+                    SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER,
+                );
+            }
+        }
         SetForegroundWindow(w);
         SetFocus(w);
     }
@@ -367,6 +443,7 @@ impl App {
         self.expiry(w)
     }
     unsafe fn receive(&mut self, w: HWND, clips: impl Iterator<Item = Clip>) {
+        self.preview = false;
         let selected = if IsWindowVisible(w) != 0 {
             self.list()
                 .get(self.pos)
@@ -401,6 +478,75 @@ impl App {
         }
     }
     unsafe fn event(&mut self, w: HWND, m: u32, k: usize, l: isize) {
+        if self.motion.is_some() && matches!(m, WM_LBUTTONDOWN | WM_KEYDOWN) {
+            KillTimer(w, 4);
+            if let Some((_, x, y, _)) = self.motion.take() {
+                SetWindowPos(
+                    w,
+                    nil(),
+                    x,
+                    y,
+                    0,
+                    0,
+                    SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSIZE,
+                );
+            }
+        }
+        if m == WM_TIMER && k == 4 {
+            if let Some((start, x, y, delta)) = self.motion {
+                let left = (1.0 - start.elapsed().as_secs_f32() / 0.16).max(0.0);
+                if IsWindowVisible(w) != 0 {
+                    SetWindowPos(
+                        w,
+                        nil(),
+                        x,
+                        y + (delta as f32 * left.powi(3)).round() as i32,
+                        0,
+                        0,
+                        SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER,
+                    );
+                    if left > 0.0 {
+                        return;
+                    }
+                }
+            }
+            KillTimer(w, 4);
+            self.motion = None;
+            return;
+        }
+        if m == WM_KEYDOWN && k == VK_F4 as usize && l & (1 << 30) == 0 {
+            self.privacy = !self.privacy;
+            self.preview = false;
+            self.query.clear();
+            KillTimer(w, 1);
+            self.pointer = Pointer::default();
+            self.clamp();
+            InvalidateRect(w, nil(), 0);
+            return;
+        }
+        if self.privacy
+            && matches!(
+                m,
+                WM_LBUTTONDOWN | WM_LBUTTONUP | WM_MOUSEMOVE | WM_CHAR | WM_KEYDOWN | WM_MOUSEWHEEL
+            )
+        {
+            if m == WM_KEYDOWN && k == VK_ESCAPE as usize {
+                ShowWindow(w, SW_HIDE);
+            }
+            return;
+        }
+        if self.preview
+            && matches!(
+                m,
+                WM_LBUTTONDOWN | WM_LBUTTONUP | WM_MOUSEMOVE | WM_CHAR | WM_KEYDOWN | WM_MOUSEWHEEL
+            )
+        {
+            if m == WM_LBUTTONDOWN || (m == WM_KEYDOWN && l & (1 << 30) == 0) {
+                self.preview = false;
+                InvalidateRect(w, nil(), 0);
+            }
+            return;
+        }
         if matches!(
             m,
             WM_MOUSEMOVE
@@ -434,6 +580,18 @@ impl App {
             self.status = "";
         }
         match m {
+            UPDATE_DONE => {
+                self.checking = false;
+                self.newer = k == 2;
+                self.status = match k {
+                    1 => self.p.tr("Up to date", "Versi terbaru"),
+                    2 => self.p.tr(
+                        "Update available · Select Open",
+                        "Update tersedia · Pilih Buka",
+                    ),
+                    _ => self.p.tr("Check failed", "Gagal mengecek versi"),
+                };
+            }
             STORAGE_DONE => self.finish_io(w),
             WIN_V if self.p.v[5] == 0 => return,
             WM_HOTKEY if k == 1 => self.show(w),
@@ -455,12 +613,20 @@ impl App {
             WM_CLIPBOARDUPDATE | WM_TIMER if m == WM_CLIPBOARDUPDATE || k == 1 => {
                 KillTimer(w, 1);
                 if m == WM_CLIPBOARDUPDATE {
-                    self.retry = 5
+                    self.retry = 9
                 }
-                if self.paused || GetClipboardSequenceNumber() == self.own {
+                let sequence = GetClipboardSequenceNumber();
+                if self.privacy
+                    || self.paused
+                    || (sequence != 0 && (sequence == self.own || sequence == self.seen))
+                {
                     return;
                 }
-                match capture(w, &self.p, &self.excluded.names) {
+                let captured = capture(w, &self.p, &self.excluded.names);
+                if captured.is_ok() {
+                    self.seen = sequence;
+                }
+                match captured {
                     Ok(Some(c)) if self.job.is_some() => {
                         self.inbox.push(c, &self.p);
                         return;
@@ -473,7 +639,7 @@ impl App {
                     }
                     Err(_) if self.retry > 0 => {
                         self.retry -= 1;
-                        SetTimer(w, 1, 40, None);
+                        SetTimer(w, 1, 20 * (10 - self.retry as u32), None);
                     }
                     _ => return,
                 }
@@ -522,6 +688,13 @@ impl App {
                     VK_END => self.pos = self.list().len(),
                     VK_ESCAPE => self.act(w, 8),
                     VK_TAB => self.act(w, 7),
+                    VK_F3 if l & (1 << 30) == 0 => {
+                        if let Some(&i) = self.list().get(self.pos) {
+                            let c = &self.h.0[i];
+                            self.preview = !(c.private && self.p.v[6] == 0
+                                || c.format == 8 && self.p.v[22] != 0);
+                        }
+                    }
                     VK_F2 => {
                         self.settings(true);
                         self.pointer.keyboard = true;
@@ -662,6 +835,9 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
             }
             return HTCLIENT as isize;
         }
+        WM_ENTERSIZEMOVE => {
+            KillTimer(w, 4);
+        }
         WM_EXITSIZEMOVE => {
             let mut r = zeroed();
             GetWindowRect(w, &mut r);
@@ -677,6 +853,7 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
             InvalidateRect(w, nil(), 0);
         }
         WM_DISPLAYCHANGE => {
+            KillTimer(w, 4);
             if IsWindowVisible(w) != 0 {
                 STATE.with(|s| {
                     if let Ok(a) = s.try_borrow() {
@@ -700,16 +877,22 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
         }
         WM_PAINT => paint(w),
         WM_SHOWWINDOW if k == 0 => {
+            KillTimer(w, 4);
             release_surface();
             return DefWindowProcW(w, m, k, l);
         }
         WM_DPICHANGED => {
+            KillTimer(w, 4);
             let r = *(l as *const RECT);
             let (area, d) = work_area(POINT {
                 x: r.left,
                 y: r.top,
             });
-            let Some(d) = STATE.with(|s| s.try_borrow().ok().map(|a| a.p.scale(d))) else {
+            let Some(d) = STATE.with(|s| {
+                s.try_borrow().ok().map(|a| {
+                    fit_scale(a.p.scale(d), area.right - area.left, area.bottom - area.top)
+                })
+            }) else {
                 // place() is already applying the size for the destination monitor.
                 return 0;
             };
@@ -771,13 +954,17 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
             RemoveClipboardFormatListener(w);
             PostQuitMessage(0);
         }
-        STORAGE_DONE | WM_HOTKEY | WIN_V | OPEN_PANEL | OPEN_SETTINGS | WM_CLIPBOARDUPDATE
-        | WM_TIMER | WM_LBUTTONUP | WM_MOUSEMOVE | WM_MOUSELEAVE | WM_LBUTTONDOWN
-        | WM_CAPTURECHANGED | WM_CANCELMODE | WM_MOUSEWHEEL | WM_KEYDOWN | WM_CHAR => {
+        UPDATE_DONE | STORAGE_DONE | WM_HOTKEY | WIN_V | OPEN_PANEL | OPEN_SETTINGS
+        | WM_CLIPBOARDUPDATE | WM_TIMER | WM_LBUTTONUP | WM_MOUSEMOVE | WM_MOUSELEAVE
+        | WM_LBUTTONDOWN | WM_CAPTURECHANGED | WM_CANCELMODE | WM_MOUSEWHEEL | WM_KEYDOWN
+        | WM_CHAR => {
             STATE.with(|s| {
                 if let Ok(mut a) = s.try_borrow_mut() {
                     a.event(w, m, k, l)
-                } else if matches!(m, STORAGE_DONE | WIN_V | OPEN_PANEL | OPEN_SETTINGS) {
+                } else if matches!(
+                    m,
+                    UPDATE_DONE | STORAGE_DONE | WIN_V | OPEN_PANEL | OPEN_SETTINGS
+                ) {
                     PostMessageW(w, m, k, l);
                 } else if m == WM_CLIPBOARDUPDATE {
                     PostMessageW(w, EVENT, 0, 0);
@@ -821,12 +1008,13 @@ pub unsafe fn run() {
     }
     // Close the race between two launches before the first window exists.
     use std::os::windows::io::{FromRawHandle, OwnedHandle};
-    let prefs = auxiliary("settings.dat")
+    let mut prefs = auxiliary("settings.dat")
         .and_then(|p| fs::read(p).ok())
         .and_then(|b| Prefs::parse(&b))
         .unwrap_or_else(|| {
             let mut p = Prefs::default();
             p.v[18] = 3;
+            p.v[5] = 1;
             p
         });
     let id_lang = prefs.indonesian;
@@ -851,6 +1039,19 @@ pub unsafe fn run() {
         ));
         return;
     };
+    if args.iter().any(|s| s == "--replace-win-v") {
+        if args.iter().any(|s| s == "--enable-startup") {
+            if startup(true).is_some() {
+                prefs.v[2] = 1;
+            } else {
+                alert("Could not enable launch at sign-in.")
+            }
+        }
+        prefs.v[5] = 1;
+        if persist(&prefs).is_none() {
+            alert("Could not save Win + V preference.")
+        }
+    }
     let override_win_v = prefs.v[5] == 1;
     let shortcut = prefs.v[0];
     STATE.with(|s| {
@@ -995,5 +1196,75 @@ fn panel_toggle_windows() {
         assert_eq!(IsWindowVisible(w), 0);
         DestroyWindow(w);
         UnregisterClassW(wc.lpszClassName, wc.hInstance);
+    }
+}
+
+// Opt in only on the isolated CI desktop. The fixture owns that clipboard.
+#[test]
+fn image_clipboard_windows() {
+    if std::env::var_os("RELAY_TEST_CLIPBOARD").is_none() {
+        return;
+    }
+    unsafe {
+        let w = CreateWindowExW(
+            0,
+            w!("STATIC"),
+            w!("Relay capture test"),
+            WS_POPUP,
+            0,
+            0,
+            1,
+            1,
+            nil(),
+            nil(),
+            GetModuleHandleW(nil()),
+            nil(),
+        );
+        assert!(!w.is_null());
+        let mut b = vec![0; 128];
+        b[0] = 124;
+        b[4] = 1;
+        b[8] = 1;
+        b[12] = 1;
+        b[14] = 32;
+        b[16] = 3;
+        b[42] = 255;
+        b[45] = 255;
+        b[48] = 255;
+        b[124] = 42;
+        let mut png = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(&mut png, 1, 1);
+            encoder.set_color(png::ColorType::Rgb);
+            encoder
+                .write_header()
+                .unwrap()
+                .write_image_data(&[0, 0, 42])
+                .unwrap();
+        }
+        for (format, bytes) in [(17, b), (RegisterClipboardFormatW(w!("PNG")), png)] {
+            assert_ne!(OpenClipboard(w), 0);
+            assert_ne!(EmptyClipboard(), 0);
+            for (f, data) in [(format, bytes), (13, vec![65, 0, 0, 0])] {
+                let handle = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, data.len());
+                assert!(!handle.is_null());
+                let dst = GlobalLock(handle);
+                assert!(!dst.is_null());
+                std::ptr::copy_nonoverlapping(data.as_ptr(), dst.cast(), data.len());
+                GlobalUnlock(handle);
+                assert!(!SetClipboardData(f, handle).is_null());
+            }
+            CloseClipboard();
+            let mut prefs = Prefs::default();
+            let c = capture(w, &prefs, &[]).unwrap().unwrap();
+            assert_eq!(c.format, 8);
+            assert_eq!(c.data.read(|v| v[40]), Some(42));
+            prefs.v[8] = 1;
+            assert_eq!(capture(w, &prefs, &[]).unwrap().unwrap().format, 13);
+            assert!(write(w, &c));
+            let pasted = capture(w, &Prefs::default(), &[]).unwrap().unwrap();
+            assert_eq!(pasted.data, c.data);
+        }
+        DestroyWindow(w);
     }
 }

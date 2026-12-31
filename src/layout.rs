@@ -206,6 +206,18 @@ fn rows(a: &App, i: usize) -> (&'static str, &'static str, String) {
             tr("Sampled on opening About", "Diukur saat buka Tentang"),
             format!("{:.1} MiB", a.ram as f64 / 1024.),
         ),
+        33 => (
+            tr("Updates", "Pembaruan"),
+            tr("Check GitHub releases", "Cek rilis di GitHub"),
+            if a.checking {
+                "…"
+            } else if a.newer {
+                tr("Open ↗", "Buka ↗")
+            } else {
+                tr("Check", "Cek")
+            }
+            .into(),
+        ),
         28 => (
             tr("Data folder", "Folder data"),
             tr("Pins, settings and backups", "Pin, settings, dan backup"),
@@ -241,6 +253,45 @@ fn layout(g: &Canvas, a: &App) {
         g.center(h.area(a.page), size, color, text);
     };
     g.rect(0, 0, WIDTH, HEIGHT, BG);
+    if a.privacy {
+        g.center(
+            Area(16, 214, 384, 36),
+            21,
+            YELLOW,
+            tr("Privacy mode", "Mode privasi"),
+        );
+        g.center(
+            Area(16, 258, 384, 28),
+            16,
+            WHITE,
+            tr(
+                "Capture paused · History hidden",
+                "Perekaman dijeda · Riwayat tersembunyi",
+            ),
+        );
+        g.center(
+            Area(16, 314, 384, 28),
+            14,
+            SUB,
+            tr("F4  Resume     Esc  Close", "F4  Lanjutkan     Esc  Tutup"),
+        );
+        return;
+    }
+    if a.preview {
+        if let Some(&i) = a.list().get(a.pos) {
+            let c = &a.h.0[i];
+            g.rect(0, 0, WIDTH, 52, INK);
+            g.text(20, 14, 370, 18, YELLOW, tr("Quick preview", "Pratinjau"));
+            g.preview(c);
+            g.center(
+                Area(0, 498, WIDTH, 40),
+                14,
+                SUB,
+                tr("Esc  Back", "Esc  Kembali"),
+            );
+            return;
+        }
+    }
     if g.visible(0, 52) {
         g.rect(0, 0, WIDTH, 52, INK);
         for i in 0..3 {
@@ -251,17 +302,21 @@ fn layout(g: &Canvas, a: &App) {
         g.center(Area(45, 1, 68, 50), 19, WHITE, "RELAY");
         if a.settings_open {
             g.rect(125, 18, 1, 16, EDGE);
-            g.center(Area(132, 1, 70, 50), 14, SUB, "Settings");
+            g.center(Area(132, 1, 70, 50), 14, SUB, tr("Settings", "Setelan"));
             button(Hit::Back, 14, tr("‹  Back", "‹  Kembali"), WHITE);
         } else {
             button(
                 Hit::Pause,
                 14,
-                if a.paused { "Resume" } else { "Pause" },
+                if a.paused {
+                    tr("Resume", "Lanjut")
+                } else {
+                    tr("Pause", "Jeda")
+                },
                 if a.paused { YELLOW } else { WHITE },
             );
 
-            button(Hit::Settings, 14, "Settings", WHITE)
+            button(Hit::Settings, 14, tr("Settings", "Setelan"), WHITE)
         }
         if !a.settings_open {
             for col in 0..3 {
@@ -382,7 +437,10 @@ fn layout(g: &Canvas, a: &App) {
                 285,
                 15,
                 SUB,
-                tr("Type to search…", "Ketik untuk mencari…"),
+                tr(
+                    "Search   #image   #link   #text",
+                    "Cari   #gambar   #link   #teks",
+                ),
             );
             g.text(
                 331,
@@ -405,7 +463,7 @@ fn layout(g: &Canvas, a: &App) {
         }
         for (h, t, on) in [
             (Hit::History, tr("History", "Riwayat"), !a.only),
-            (Hit::Pinned, "Pinned", a.only),
+            (Hit::Pinned, tr("Favorites", "Favorit"), a.only),
         ] {
             button(h, 14, t, if on { WHITE } else { SUB });
             if on {
@@ -490,18 +548,18 @@ fn layout(g: &Canvas, a: &App) {
                         30,
                         12,
                         if on { YELLOW } else { SUB },
-                        &format!("{:02}", a.top + row + 1),
+                        &format!("{:02}", row + 1),
                     );
                     54
                 };
                 let kind = if hide {
                     tr("SENSITIVE", "SENSITIF")
                 } else if c.format == 8 {
-                    "IMAGE"
+                    tr("IMAGE", "GAMBAR")
                 } else if c.label.starts_with("https://") || c.label.starts_with("http://") {
                     "LINK"
                 } else {
-                    "TEXT"
+                    tr("TEXT", "TEKS")
                 };
                 g.text(x, y + 7, 250, 12, if c.pin { YELLOW } else { SUB }, kind);
                 g.text(
@@ -580,8 +638,11 @@ fn layout(g: &Canvas, a: &App) {
                 "Ctrl+L  Reset    ↑↓  Move    Enter  Use",
                 "Ctrl+L  Reset    ↑↓  Pilih    Enter  Gunakan",
             ),
-            _ if a.p.v[1] == 0 => "Enter  Paste   Ctrl+1–6  Quick paste   F2  Settings",
-            _ => "Enter  Copy    Ctrl+1–6  Quick copy    F2  Settings",
+
+            _ => tr(
+                "Ctrl+1–6   F3 Preview   F4 Privacy   F2 Menu",
+                "Ctrl+1–6   F3 Lihat   F4 Privasi   F2 Menu",
+            ),
         }
     };
     g.text(

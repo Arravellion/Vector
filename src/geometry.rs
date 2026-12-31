@@ -40,3 +40,17 @@ fn dpi_and_caret() {
         (-800, 31)
     );
 }
+fn fit_scale(request: u32, width: i32, height: i32) -> u32 {
+    request
+        .min((width.max(1) as u32 * 96) / WIDTH as u32)
+        .min((height.max(1) as u32 * 96) / HEIGHT as u32)
+        .max(1)
+}
+#[cfg(test)]
+#[test]
+fn fit_small_display() {
+    for (w, h) in [(1366, 720), (1920, 1040), (768, 1024)] {
+        let d = fit_scale(192, w, h);
+        assert!(px(WIDTH, d) <= w && px(HEIGHT, d) <= h);
+    }
+}

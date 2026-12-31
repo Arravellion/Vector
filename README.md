@@ -5,7 +5,7 @@
 [![Total release asset downloads](https://img.shields.io/github/downloads/VFadhila97/Relay/total?style=flat-square&label=asset%20downloads&labelColor=25282d&color=38414a)](https://github.com/VFadhila97/Relay/releases)
 [![MIT license](https://img.shields.io/badge/license-MIT-38414a?style=flat-square&labelColor=25282d)](LICENSE)
 
-**Relay** keeps copied text and images within reach. Press **Ctrl + Alt + V**, type to search, then press **Enter** to paste into the app you were using.
+**Relay** keeps copied text and images within reach. Press **Win + V**, type to search, then press **Enter** to paste into the app you were using.
 
 ![Relay history and settings panels with sample clipboard entries](docs/Panel.png)
 
@@ -46,19 +46,20 @@ Write-Output 'SHA-256 verified'
 | **↑ / ↓** · **Enter** | Select an item and paste it |
 | **Ctrl + 1–6** | Use a visible row, counting from the top of the panel |
 | **Ctrl + C** | Copy the selected item without pasting |
+| **F3** · **F4** | Preview a clip or toggle privacy mode |
 | **Ctrl + P** · **Tab** | Toggle a pin or switch between history and pinned items |
 | **Ctrl + L** · **Esc** | Clear the search or dismiss the panel |
 | **F2** | Open settings |
 
-**Prefer Win + V?** Enable **F2 → General → Replace Win + V**. Turn it off or quit Relay to restore the Windows shortcut. Windows clipboard history and sync remain independent.
+**Win + V** is enabled on fresh profiles. For existing profiles, select the launch option in Setup or enable **F2 → General → Replace Win + V**. Turn it off or quit Relay to restore the Windows shortcut. Windows clipboard history and sync remain independent.
 
 Drag the header to save a position. **F2 → Display → Panel size** cycles through Compact (default), Medium and Large. **F2 → General → Language** switches between English and Bahasa Indonesia immediately.
 
 ## 03 // Local storage
 
-- **Session history** holds up to 25 items or 16 MiB of clipboard data. Unpinned items disappear when Relay exits.
+- **Session history** holds up to 25 items or 48 MiB of clipboard data. Unpinned items disappear when Relay exits.
 - **Pins and backups** use Windows DPAPI under your Windows account. Relay stores them in `%LOCALAPPDATA%\RelayClip`.
-- **Supported formats** include Unicode text and 24/32-bit DIB images. Rich text is captured as plain text when available.
+- **Supported formats** include Unicode text and static PNG and 24/32-bit DIB or DIBV5 images. Rich text is captured as plain text when available.
 - **Pause** stops new captures in Relay. Use it before copying sensitive information. Preview masking alone does not prevent storage.
 
 ## 04 // Build

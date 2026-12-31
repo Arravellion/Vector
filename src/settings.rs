@@ -146,7 +146,7 @@ impl App {
             p
         };
         let (r, d) = work_area(anchor);
-        let d = self.p.scale(d);
+        let d = fit_scale(self.p.scale(d), r.right - r.left, r.bottom - r.top);
         let size = (px(WIDTH, d), px(HEIGHT, d));
         let area = (r.left, r.top, r.right, r.bottom);
         let (x, y) = if let Some((point, top)) = caret {
@@ -199,6 +199,7 @@ impl App {
     }
     fn settings(&mut self, on: bool) {
         self.settings_open = on;
+        self.preview = false;
         if on && self.page == 4 {
             self.ram = unsafe { memory() };
         }
@@ -243,7 +244,11 @@ impl App {
                     x: r.left,
                     y: r.top,
                 });
-                let d = self.p.scale(d);
+                let d = fit_scale(
+                    self.p.scale(d),
+                    area.right - area.left,
+                    area.bottom - area.top,
+                );
                 let (width, height) = (px(WIDTH, d), px(HEIGHT, d));
                 SetWindowPos(
                     w,
@@ -368,6 +373,23 @@ impl App {
             return;
         }
         let ok = match i {
+            33 if self.newer => open_file(w, RELEASES),
+            33 => {
+                if !self.checking {
+                    let dest = w as usize;
+                    self.checking = std::thread::Builder::new()
+                        .spawn(move || {
+                            let result = match check_version() {
+                                Some(true) => 2,
+                                Some(false) => 1,
+                                None => 0,
+                            };
+                            PostMessageW(dest as HWND, UPDATE_DONE, result, 0);
+                        })
+                        .is_ok();
+                }
+                return;
+            }
             30 => open_file(w, "ms-settings:clipboard"),
             9 => auxiliary("exclude.txt").is_some_and(|f| {
                 if let Some(parent) = f.parent() {
@@ -489,4 +511,38 @@ fn exclusion_cache_handles_edit_read_error_and_removal() {
     fs::remove_file(&file).unwrap();
     cache.reload(&file);
     assert!(cache.names.is_empty());
+}
+const UPDATE_DONE: u32 = WM_APP + 7;
+const RELEASES: &str = "https://github.com/VFadhila97/Relay/releases/latest";
+unsafe fn check_version() -> Option<bool> {
+    use windows_sys::Win32::Networking::WinInet::*;
+    let session = InternetOpenW(w!("Relay"), INTERNET_OPEN_TYPE_PRECONFIG, nil(), nil(), 0);
+    if session.is_null() {
+        return None;
+    }
+    let req = InternetOpenUrlW(
+        session,
+        wide(RELEASES).as_ptr(),
+        nil(),
+        0,
+        INTERNET_FLAG_NO_COOKIES
+            | INTERNET_FLAG_RELOAD
+            | INTERNET_FLAG_NO_CACHE_WRITE
+            | INTERNET_FLAG_NO_UI,
+        0,
+    );
+    let mut url = [0u16; 512];
+    let mut len = 1024;
+    let ok = !req.is_null()
+        && InternetQueryOptionW(req, INTERNET_OPTION_URL, url.as_mut_ptr().cast(), &mut len) != 0;
+    if !req.is_null() {
+        InternetCloseHandle(req);
+    }
+    InternetCloseHandle(session);
+    if !ok {
+        return None;
+    }
+    let s = String::from_utf16_lossy(&url[..url.iter().position(|&u| u == 0)?]);
+    let tag = s.strip_prefix("https://github.com/VFadhila97/Relay/releases/tag/v")?;
+    Some(version(tag)? > version(env!("CARGO_PKG_VERSION"))?)
 }

@@ -11,6 +11,7 @@ fn main() {
 }
 
 include!("geometry.rs");
+include!("images.rs");
 include!("payload.rs");
 include!("cache.rs");
 include!("preferences.rs");
@@ -22,7 +23,7 @@ fn now() -> u64 {
         .unwrap_or_default()
         .as_secs()
 }
-const LIMIT: usize = 16 * 1024 * 1024;
+const LIMIT: usize = 48 * 1024 * 1024;
 const COUNT: usize = 25;
 #[derive(Clone, PartialEq, Debug)]
 struct Clip {

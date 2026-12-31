@@ -194,7 +194,7 @@ mod target_tests {
             ..Default::default()
         };
         assert_eq!(v.hit(120, 150), None);
-        assert_eq!(v.hit(120, 399), Setting(4));
+        assert_eq!(v.hit(120, 366), Setting(4));
         assert_eq!(v.hit(89, 77), None);
     }
     #[test]

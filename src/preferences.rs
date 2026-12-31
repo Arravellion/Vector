@@ -6,11 +6,11 @@ const SHORTCUTS: [&str; 4] = [
     "Ctrl + Alt + C",
 ];
 const COUNTS: [usize; 3] = [25, 10, 20];
-const SIZES: [usize; 3] = [16, 4, 8];
-const SINGLE: [usize; 4] = [16, 1, 4, 8];
+const SIZES: [usize; 4] = [48, 4, 8, 16];
+const SINGLE: [usize; 5] = [40, 1, 4, 8, 16];
 const TIMEOUT: [u64; 4] = [0, 15, 60, 720];
 const OPTIONS: [usize; 24] = [
-    4, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 3, 3, 4, 4, 1, 1, 4, 2, 2, 2, 2, 1,
+    4, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 3, 4, 5, 4, 1, 1, 4, 2, 2, 2, 2, 1,
 ];
 #[derive(Clone, Default, PartialEq, Debug)]
 struct Prefs {
@@ -191,7 +191,7 @@ fn menu_items(page: usize) -> &'static [usize] {
         1 => &[6, 7, 8, 9, 10, 11, 30],
         2 => &[12, 13, 14, 15, 16, 17],
         3 => &[32, 18, 19, 20, 21, 22, 23],
-        _ => &[24, 25, 26, 27, 28, 29],
+        _ => &[24, 25, 26, 27, 33, 28, 29],
     }
 }
 fn menu_height(page: usize) -> i32 {
@@ -269,4 +269,19 @@ fn migrate_panel_preferences() {
     let mut bad = p.bytes();
     bad[38] = 3;
     assert!(Prefs::parse(&bad).is_none());
+}
+fn version(s: &str) -> Option<[u32; 3]> {
+    let mut n = s.split('.');
+    let v = [
+        n.next()?.parse().ok()?,
+        n.next()?.parse().ok()?,
+        n.next()?.parse().ok()?,
+    ];
+    n.next().is_none().then_some(v)
+}
+#[cfg(test)]
+#[test]
+fn version_order() {
+    assert!(version("0.10.0") > version("0.9.9"));
+    assert!(version("0.7.0-beta").is_none());
 }

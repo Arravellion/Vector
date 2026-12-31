@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.0
+
+- Capture common screenshots, DIBV5 and static PNG ahead of text. Retry busy clipboard reads and skip duplicate notifications.
+- Allow 40 MiB per clip and 48 MiB total by default. Lower limits remain available.
+- Enable Win + V on fresh profiles and from the installer. Respect Windows animation settings and fit smaller displays.
+- Add F3 preview, F4 privacy, Favorites for pinned items, search filters and a manual GitHub update check.
+- Refresh the icon and setup screens. Offer startup at sign-in and retry when Relay is running.
+
 ## 0.6.0
 
 ### Compact panel and language

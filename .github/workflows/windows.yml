@@ -49,6 +49,7 @@ jobs:
       - run: cargo test --locked
         env:
           RELAY_TEST_PANEL: "1"
+          RELAY_TEST_CLIPBOARD: "1"
       - run: cargo build --release --locked
       - name: Prepare portable files
         shell: pwsh

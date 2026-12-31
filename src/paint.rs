@@ -175,3 +175,58 @@ impl Canvas {
         }
     }
 }
+impl Canvas {
+    fn preview(&self, c: &Clip) {
+        unsafe {
+            c.data.read(|b| {
+                if c.format == 8 {
+                    let Some((w, h)) = dib(b) else { return };
+                    let scale = (376.0 / w as f64).min(400.0 / h as f64);
+                    let dx = (scale * w as f64).max(1.) as i32;
+                    let dy = (scale * h as f64).max(1.) as i32;
+                    let r = self.physical((WIDTH - dx) / 2, 60 + (400 - dy) / 2, dx, dy);
+                    let mut info: BITMAPINFO = zeroed();
+                    info.bmiHeader = std::ptr::read_unaligned(b.as_ptr().cast());
+                    SetStretchBltMode(self.0, HALFTONE);
+                    SetBrushOrgEx(self.0, 0, 0, nil());
+                    StretchDIBits(
+                        self.0,
+                        r.left,
+                        r.top,
+                        r.right - r.left,
+                        r.bottom - r.top,
+                        0,
+                        0,
+                        w,
+                        h,
+                        b[40..].as_ptr().cast(),
+                        &info,
+                        DIB_RGB_COLORS,
+                        SRCCOPY,
+                    );
+                    self.center(Area(16, 462, 384, 30), 15, SUB, &c.label);
+                } else {
+                    let mut text: Vec<_> = b
+                        .chunks_exact(2)
+                        .take(4096)
+                        .map(|v| u16::from_le_bytes([v[0], v[1]]))
+                        .collect();
+                    let mut r = self.physical(20, 74, 376, 406);
+                    let f = font(self.0, 17, self.5);
+                    let prev = SelectObject(self.0, f);
+                    SetTextColor(self.0, color(WHITE));
+                    SetBkMode(self.0, TRANSPARENT as _);
+                    DrawTextW(
+                        self.0,
+                        text.as_mut_ptr(),
+                        text.len() as i32,
+                        &mut r,
+                        DT_NOPREFIX | DT_WORDBREAK | DT_END_ELLIPSIS | DT_EDITCONTROL,
+                    );
+                    SelectObject(self.0, prev);
+                    DeleteObject(f);
+                }
+            });
+        }
+    }
+}
