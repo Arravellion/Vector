@@ -14,11 +14,17 @@ For portable use, extract the ZIP to a permanent folder. Disable startup before 
 
 ## Panel navigation
 
+- While Relay is open, Ctrl + Shift + V forces plain-text paste of a selected text clip even in copy-only mode. Images are ignored.
+- Search with #code or #color for common code prefixes and CSS hex colors. Three, six and eight hex digits are supported. Classification is heuristic.
+- Set history capacity and expiration in F2 → Data. Expiry runs at the next due item. Favorites are retained.
+- Large PNG-only copies stay compressed when smaller than their bitmap. Thumbnail, preview, paste and pin operations decode on demand. The history budget counts the full bitmap size. Pin files keep the previous format.
+
+
 - **F3** previews the selected image or the beginning of a text clip. Masked items and disabled thumbnails stay hidden. Press Esc to return.
 - **F4** hides the panel contents and pauses capture until you press F4 again or exit Relay. The previous pause preference still applies. Windows history remains independent.
 - Combine keywords with **#image**, **#text**, **#link** and **#pin**. Tab opens Favorites.
 - Select **F2 → About → Updates** to contact GitHub and compare the latest release. Select Open to review an available release. No clipboard data is sent.
-- Panel motion respects Windows animation settings. The animation stops after 160 ms.
+- Panel motion respects Windows animation settings. The entrance lasts 140 ms. Choose F2 → Display → Reduce motion to skip entrance and hover effects.
 
 
 Pause stops Relay from recording new items until you choose Resume. The Favorites tab shows only pinned items. Choose Pin or Unpin to change an item's status. The × on a row deletes the item. The × in the header hides the panel. Open Settings with F2.
@@ -35,7 +41,11 @@ Test manually at Windows scaling levels of 100%, 125%, and 150%. Move the pointe
 
 Relay does not change Windows history settings, shortcut registry entries, or the Explorer process. Windows Clipboard History may still record copies separately. The Windows Clipboard row in Privacy opens the Windows settings page. Do not enable another Win + V mapping at the same time.
 
-When this option is enabled, a dedicated thread waits for Windows messages without polling. The WH_KEYBOARD_LL hook processes only physical transitions of the V key. It does not record typing. The code ignores synthetic input, skips combinations with Ctrl, Shift, or Alt, and holds repeated input until V is released. Like VaultClip, Relay sends a pair of virtual 0xE8 key events to avoid opening Start. After a message successfully enters Relay's queue, the V key is not passed to Windows, even if sending 0xE8 fails. If the message cannot enter the queue, the shortcut is passed to Windows. Apps with higher privileges or other mapping tools may affect the result.
+Relay first asks Windows for exclusive registration of Win + V. Windows reserves Win shortcuts and may refuse. In that case Relay uses its keyboard hook. The two input paths are mutually exclusive. F5 shows the configured route (Hotkey, Hook or Off), working set and a one-second CPU sample. This reports registration state, not proof that another window will pass keystrokes. F6 reconnects on demand. Relay also reconnects once after resume.
+
+Relay runs as the current user. Task Manager, Argus or other elevated windows may still receive the Windows shortcut. Use your configured backup (Ctrl + Alt + V by default) to open Relay. If automatic paste is blocked, use Ctrl + C in Relay and Ctrl + V in the target window. Relay does not request UIAccess or change UAC.
+
+In hook mode a dedicated thread waits for Windows messages without polling. The WH_KEYBOARD_LL hook processes only physical transitions of the V key. It does not record typing. The code ignores synthetic input, skips combinations with Ctrl, Shift, or Alt, and holds repeated input until V is released. Like VaultClip, Relay sends a pair of virtual 0xE8 key events to avoid opening Start. After a message successfully enters Relay's queue, the V key is not passed to Windows, even if sending 0xE8 fails. If the message cannot enter the queue, the shortcut is passed to Windows. Apps with higher privileges or other mapping tools may affect the result.
 
 Test manually in Windows with Notepad. Check the left and right Win keys, hold V, release Win before V, and then try Ctrl + V, Win alone, and Win + E. Make sure only one panel appears, Start does not open after the combination, the setting remains saved after restarting, and the built-in Win + V shortcut works again after exiting. Compare Measure-Relay.ps1 with the option both enabled and disabled.
 

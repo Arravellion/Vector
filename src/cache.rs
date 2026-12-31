@@ -36,7 +36,9 @@ impl SearchCache {
                 "#image" | "#gambar" => c.format == 8,
                 "#text" | "#teks" => c.format == 13,
                 "#pin" => c.pin,
-                "#link" => c.label.starts_with("http://") || c.label.starts_with("https://"),
+                "#link" => is_link(&c.label),
+                "#color" | "#warna" => hex_color(&c.label).is_some(),
+                "#code" | "#kode" => is_code(&c.label),
                 _ => matches_label(&c.label, q),
             })
         });
@@ -163,5 +165,78 @@ fn smart_search() {
     for q in ["#l", "#link", "#link notes #pin", "notes example", "#image"] {
         s.refresh(&h, &q.encode_utf16().collect::<Vec<_>>(), false, true);
         assert_eq!(s.result.len(), usize::from(q != "#l" && q != "#image"));
+    }
+}
+
+fn hex_color(s: &str) -> Option<u32> {
+    let digits = s.trim().strip_prefix('#')?;
+    if !matches!(digits.len(), 3 | 6 | 8) || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let n = u32::from_str_radix(digits, 16).ok()?;
+    Some(match digits.len() {
+        3 => ((n & 0xf00) << 8 | (n & 0xf0) << 4 | (n & 15)) * 17,
+        8 => n >> 8,
+        _ => n,
+    })
+}
+fn is_link(s: &str) -> bool {
+    let s = s.trim_start();
+    ["https://", "http://"]
+        .iter()
+        .any(|p| s.get(..p.len()).is_some_and(|v| v.eq_ignore_ascii_case(p)))
+}
+fn is_code(s: &str) -> bool {
+    let s = s.trim_start();
+    [
+        "fn ",
+        "pub fn ",
+        "let ",
+        "const ",
+        "import ",
+        "def ",
+        "class ",
+        "function ",
+        "SELECT ",
+        "<div",
+        "<html",
+        "#!/",
+        "export ",
+        "using ",
+        "#include ",
+        "impl ",
+        "async fn ",
+        "git ",
+        "cargo ",
+        "npm ",
+    ]
+    .iter()
+    .any(|p| s.starts_with(p))
+}
+#[cfg(test)]
+#[test]
+fn formats() {
+    assert_eq!(hex_color(" #Fa0 "), Some(0xffaa00));
+    assert_eq!(hex_color("#141619ff"), Some(0x141619));
+    assert_eq!(hex_color("#12345"), None);
+    assert_eq!(hex_color("#🔥a"), None);
+    assert!(is_link(" HTTPS://example.net"));
+    assert!(is_code("fn main() {}"));
+    assert!(!is_code("letter"));
+}
+#[cfg(test)]
+#[test]
+fn filter_preserves_mask() {
+    let mut h = History::default();
+    let mut cache = SearchCache::default();
+    for (label, private) in [("#abc", false), ("#fff", true), ("let x = 1", false)] {
+        let mut c = Clip::new(13, vec![65, 0, 0, 0]).unwrap();
+        c.label = label.into();
+        c.private = private;
+        h.0.push(c);
+    }
+    for (q, index) in [("#color", 0), ("#warna", 0), ("#code", 2), ("#kode", 2)] {
+        cache.refresh(&h, &q.encode_utf16().collect::<Vec<_>>(), false, true);
+        assert_eq!(cache.result, [index]);
     }
 }

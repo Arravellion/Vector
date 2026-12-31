@@ -64,8 +64,12 @@ fn rows(a: &App, i: usize) -> (&'static str, &'static str, String) {
         ),
         5 => (
             tr("Replace Win + V", "Ganti Win + V"),
-            tr("Open Relay instead of Windows", "Buka Relay saat Win + V"),
-            on(v[5] == 1),
+            tr("F6  Reconnect shortcut", "F6  Sambungkan ulang"),
+            if v[5] == 0 {
+                on(false)
+            } else {
+                shortcut::mode().into()
+            },
         ),
         30 => (
             tr("Windows clipboard", "Clipboard Windows"),
@@ -176,6 +180,14 @@ fn rows(a: &App, i: usize) -> (&'static str, &'static str, String) {
             on(v[22] == 0),
         ),
         23 => (
+            tr("Reduce motion", "Kurangi animasi"),
+            tr(
+                "Skip panel and hover animation",
+                "Matikan animasi panel dan hover",
+            ),
+            on(v[23] == 1),
+        ),
+        34 => (
             tr("Reset position", "Reset posisi"),
             tr("Center on current display", "Pindah ke tengah layar"),
             tr("Center", "Tengahkan").into(),
@@ -186,12 +198,9 @@ fn rows(a: &App, i: usize) -> (&'static str, &'static str, String) {
             concat!("v", env!("CARGO_PKG_VERSION")).into(),
         ),
         25 => (
-            tr("Local pins", "Pin lokal"),
-            tr(
-                "Encrypted for this Windows user",
-                "Enkripsi sesuai akun Windows",
-            ),
-            "DPAPI".into(),
+            tr("Win + V route", "Jalur Win + V"),
+            tr("F6  Reconnect", "F6  Sambungkan ulang"),
+            shortcut::mode().into(),
         ),
         26 => (
             tr("Clipboard data", "Data clipboard"),
@@ -202,9 +211,19 @@ fn rows(a: &App, i: usize) -> (&'static str, &'static str, String) {
             ),
         ),
         27 => (
-            tr("Process memory", "Pemakaian RAM"),
-            tr("Sampled on opening About", "Diukur saat buka Tentang"),
-            format!("{:.1} MiB", a.ram as f64 / 1024.),
+            if a.cpu_start.is_some() {
+                "CPU  …"
+            } else if a.cpu.is_some() {
+                "CPU  /  RAM"
+            } else {
+                tr("Process memory", "Pemakaian RAM")
+            },
+            tr("F5  Sample CPU and memory", "F5  Ukur CPU dan RAM"),
+            if let Some(cpu) = a.cpu {
+                format!("{:.1}%  {:.1}M", cpu, a.ram as f64 / 1024.)
+            } else {
+                format!("{:.1} MiB", a.ram as f64 / 1024.)
+            },
         ),
         33 => (
             tr("Updates", "Pembaruan"),
@@ -233,6 +252,9 @@ fn rows(a: &App, i: usize) -> (&'static str, &'static str, String) {
 fn layout(g: &Canvas, a: &App) {
     let tr = |en, id| a.p.tr(en, id);
     let hot = a.pointer.hot;
+    let hover_t = a
+        .hover_start
+        .map_or(1., |t| (t.elapsed().as_secs_f32() / 0.080).min(1.));
     let fill = |h: Hit, c: u32| g.rounded(h.area(a.page), 5, c);
     let button = |h: Hit, size: i32, text: &str, normal: u32| {
         let mut color = normal;
@@ -245,7 +267,7 @@ fn layout(g: &Canvas, a: &App) {
                     (true, true) => 0x903729,
                     (true, false) => 0x502a28,
                     (false, true) => 0x454842,
-                    _ => 0x34383d,
+                    _ => shade_between(BG, 0x34383d, hover_t),
                 },
             );
             color = if danger { 0xffb39e } else { WHITE }
@@ -390,7 +412,7 @@ fn layout(g: &Canvas, a: &App) {
                         if a.pointer.pressed == hot {
                             0x404444
                         } else {
-                            0x303438
+                            shade_between(BG, 0x303438, hover_t)
                         }
                     } else {
                         0x202225
@@ -400,8 +422,8 @@ fn layout(g: &Canvas, a: &App) {
             if on && !passive {
                 g.rect(14, y, 3, height - 1, YELLOW)
             }
-            g.text(22, mid + 6, 232, 15, WHITE, title);
-            g.text(22, mid + 30, 230, 13, SUB, desc);
+            g.text(22, mid + 8, 218, 15, WHITE, title);
+            g.text(22, mid + 29, 218, 13, SUB, desc);
             let warning = matches!(i, 11 | 17 | 29) || a.ask == Some(i);
             let value = if a.ask == Some(i) {
                 tr("Confirm", "Konfirmasi")
@@ -438,8 +460,8 @@ fn layout(g: &Canvas, a: &App) {
                 15,
                 SUB,
                 tr(
-                    "Search   #image   #link   #text",
-                    "Cari   #gambar   #link   #teks",
+                    "Search   #image   #code   #color",
+                    "Cari   #gambar   #kode   #warna",
                 ),
             );
             g.text(
@@ -528,7 +550,7 @@ fn layout(g: &Canvas, a: &App) {
                     let shade = if hover && hot == Hit::Paste(row) && a.pointer.pressed == hot {
                         0x404344
                     } else if hover {
-                        0x2b3038
+                        shade_between(if on { 0x1e2126 } else { BG }, 0x2b3038, hover_t)
                     } else {
                         0x1e2126
                     };
@@ -538,8 +560,17 @@ fn layout(g: &Canvas, a: &App) {
                     g.rect(14, y + 14, 3, 32, YELLOW);
                 }
                 let hide = c.private && a.p.v[6] == 0;
-                let x = if c.format == 8 && a.p.v[22] == 0 {
-                    g.thumb(c, y);
+                let swatch = if hide { None } else { hex_color(&c.label) };
+                let x = if let Some(rgb) = swatch {
+                    g.rounded(Area(24, y + 18, 24, 24), 5, SUB);
+                    g.rounded(Area(25, y + 19, 22, 22), 4, rgb);
+                    58
+                } else if c.format == 8 && a.p.v[22] == 0 {
+                    if !a.defer_thumbs {
+                        g.thumb(c, y);
+                    } else {
+                        g.rounded(Area(22, y + 11, 46, 38), 4, EDGE);
+                    }
                     81
                 } else {
                     g.text(
@@ -556,7 +587,11 @@ fn layout(g: &Canvas, a: &App) {
                     tr("SENSITIVE", "SENSITIF")
                 } else if c.format == 8 {
                     tr("IMAGE", "GAMBAR")
-                } else if c.label.starts_with("https://") || c.label.starts_with("http://") {
+                } else if swatch.is_some() {
+                    "HEX"
+                } else if is_code(&c.label) {
+                    tr("CODE", "KODE")
+                } else if is_link(&c.label) {
                     "LINK"
                 } else {
                     tr("TEXT", "TEKS")
@@ -588,9 +623,9 @@ fn layout(g: &Canvas, a: &App) {
             }
             if list.len() > 6 {
                 g.rect(
-                    409,
+                    407,
                     136 + 360 * a.top as i32 / list.len() as i32,
-                    2,
+                    3,
                     2160 / list.len() as i32,
                     SUB,
                 )
@@ -622,9 +657,17 @@ fn layout(g: &Canvas, a: &App) {
             Hit::Clear => tr("Clear all unpinned clips", "Hapus semua item tanpa pin"),
             Hit::ResetQuery => tr("Ctrl+L  Clear search", "Ctrl+L  Reset pencarian"),
             Hit::History | Hit::Pinned => tr("Tab  Switch history and pins", "Tab  Ganti tab"),
+            Hit::Paste(_) => tr(
+                "Enter  Use     Ctrl+Shift+V  Plain text",
+                "Enter  Pakai     Ctrl+Shift+V  Teks biasa",
+            ),
             Hit::Setting(_) => tr(
                 "Click to change   ·   Esc  Back",
                 "Klik untuk ubah   ·   Esc  Kembali",
+            ),
+            _ if a.settings_open && a.page == 4 => tr(
+                "F5  CPU / RAM    F6  Reconnect Win + V",
+                "F5  CPU / RAM    F6  Sambungkan Win + V",
             ),
             _ if a.settings_open => tr(
                 "Tab  Menu   ↑↓  Move   Enter  Change   Esc  Back",

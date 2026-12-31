@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.0
+
+- Try system registration for Win + V before using the keyboard hook. Elevated apps can still retain the Windows shortcut. Use Ctrl + Alt + V by default as backup.
+- Use F5 for a CPU and RAM sample and F6 to reconnect. Automatically reconnect after resume.
+- Prioritize the first panel frame, defer compatible PNG decoding and avoid refreshing hidden search results.
+- Add a 140 ms entrance, smoother hover, Reduce motion, color swatches and code filters.
+- Use Ctrl + Shift + V inside Relay to paste selected text in copy-only mode.
+
 ## 0.7.1
 
 - Copy supported DIB and DIBV5 pixels directly into history storage without allocating a full intermediate bitmap.

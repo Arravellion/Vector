@@ -50,6 +50,16 @@ impl App {
             };
             InvalidateRect(w, &r, 0);
             self.redraw_hit(w, self.pointer.hot);
+            KillTimer(w, 6);
+            self.hover_start = if h.clickable()
+                && self.animate
+                && self.p.v[23] == 0
+                && SetTimer(w, 6, 16, None) != 0
+            {
+                Some(std::time::Instant::now())
+            } else {
+                None
+            };
             self.pointer.hot = h;
             self.redraw_hit(w, h)
         }

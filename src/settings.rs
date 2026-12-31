@@ -166,7 +166,7 @@ impl App {
             y,
             size.0,
             size.1,
-            SWP_SHOWWINDOW,
+            SWP_NOACTIVATE,
         );
     }
     fn store(&mut self) {
@@ -195,7 +195,9 @@ impl App {
                 );
             }
         }
-        self.clamp();
+        if IsWindowVisible(w) != 0 {
+            self.clamp();
+        }
     }
     fn settings(&mut self, on: bool) {
         self.settings_open = on;
@@ -425,7 +427,7 @@ impl App {
                 self.begin_io(w, DiskOp::Restore, History::default());
                 return;
             }
-            23 => {
+            34 => {
                 self.p.placed = false;
                 self.p.v[18] = 2;
                 self.place(w);
@@ -545,4 +547,13 @@ unsafe fn check_version() -> Option<bool> {
     let s = String::from_utf16_lossy(&url[..url.iter().position(|&u| u == 0)?]);
     let tag = s.strip_prefix("https://github.com/VFadhila97/Relay/releases/tag/v")?;
     Some(version(tag)? > version(env!("CARGO_PKG_VERSION"))?)
+}
+
+unsafe fn cpu_ticks() -> Option<u64> {
+    let (mut a, mut b, mut k, mut u) = (zeroed(), zeroed(), zeroed(), zeroed());
+    if GetProcessTimes(GetCurrentProcess(), &mut a, &mut b, &mut k, &mut u) == 0 {
+        return None;
+    }
+    let ticks = |t: FILETIME| ((t.dwHighDateTime as u64) << 32) | t.dwLowDateTime as u64;
+    Some(ticks(k) + ticks(u))
 }

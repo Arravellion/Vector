@@ -3,6 +3,7 @@ use std::cell::Cell;
 use std::sync::mpsc;
 use std::thread;
 thread_local! {
+ static REGISTERED:Cell<bool>=const{Cell::new(false)};
  static DEST:Cell<HWND>=const{Cell::new(nil())};
  static KEY:Cell<VState>=const{Cell::new(VState::Idle)};
  static WORKER:Cell<Option<(HHOOK,u32)>>=const{Cell::new(None)};
@@ -53,6 +54,16 @@ unsafe extern "system" fn callback(code: i32, msg: usize, data: isize) -> isize 
 }
 // Keep clipboard I/O and drawing off the hook thread. No worker while disabled.
 pub(super) unsafe fn apply(hwnd: HWND, enabled: bool) -> bool {
+    if REGISTERED.get() {
+        if enabled {
+            return true;
+        }
+        if UnregisterHotKey(hwnd, 2) == 0 && GetLastError() != ERROR_HOTKEY_NOT_REGISTERED {
+            return false;
+        }
+        REGISTERED.set(false);
+        return true;
+    }
     if let Some((hook, tid)) = WORKER.get() {
         if enabled {
             return true;
@@ -65,6 +76,11 @@ pub(super) unsafe fn apply(hwnd: HWND, enabled: bool) -> bool {
         return true;
     }
     if !enabled {
+        return true;
+    }
+    // A successful system registration needs neither a hook nor a worker.
+    if RegisterHotKey(hwnd, 2, MOD_WIN | MOD_NOREPEAT, VK_V as u32) != 0 {
+        REGISTERED.set(true);
         return true;
     }
     let dest = hwnd as usize;
@@ -98,4 +114,20 @@ pub(super) unsafe fn apply(hwnd: HWND, enabled: bool) -> bool {
     };
     WORKER.set(Some((hook as HHOOK, id)));
     true
+}
+
+pub(super) fn registered() -> bool {
+    REGISTERED.get()
+}
+pub(super) fn mode() -> &'static str {
+    if registered() {
+        "Hotkey"
+    } else if WORKER.get().is_some() {
+        "Hook"
+    } else {
+        "Off"
+    }
+}
+pub(super) unsafe fn recover(w: HWND) -> bool {
+    apply(w, false) && apply(w, true)
 }

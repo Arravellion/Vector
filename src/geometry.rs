@@ -54,3 +54,30 @@ fn fit_small_display() {
         assert!(px(WIDTH, d) <= w && px(HEIGHT, d) <= h);
     }
 }
+
+fn animation_frame(seconds: f32, delta: i32) -> (i32, u8) {
+    let remaining = (1.0 - seconds / 0.14).clamp(0., 1.);
+    let y = (delta as f32 * remaining.powi(3)).round() as i32;
+    let alpha = 255 - (73. * remaining * remaining).ceil() as u8;
+    (y, alpha)
+}
+fn shade_between(a: u32, b: u32, amount: f32) -> u32 {
+    let t = (amount.clamp(0., 1.) * 256.) as u32;
+    let channel =
+        |shift: u32| ((((a >> shift) & 255) * (256 - t) + ((b >> shift) & 255) * t) >> 8) << shift;
+    channel(0) | channel(8) | channel(16)
+}
+#[cfg(test)]
+#[test]
+fn motion_reaches_exact_target() {
+    for dy in [-22, 0, 10, 25] {
+        let mut prev = (dy, 182);
+        for i in 0..=160 {
+            let frame = animation_frame(i as f32 / 1000., dy);
+            assert!(frame.0.abs() <= prev.0.abs() && frame.1 >= prev.1);
+            prev = frame;
+        }
+        assert_eq!(prev, (0, 255));
+    }
+    assert_eq!(shade_between(0, 0x102030, 0.5), 0x081018);
+}

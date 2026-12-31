@@ -62,6 +62,7 @@ mod mapped {
 struct Payload {
     bytes: Vec<u8>,
     length: usize,
+    png: bool,
     sample: [u8; 16],
     #[cfg(windows)]
     section: Option<mapped::Section>,
@@ -89,6 +90,7 @@ impl Payload {
             if let Some(section) = mapped::Section::new(header, &data) {
                 return Self {
                     bytes: Vec::new(),
+                    png: false,
                     length,
                     sample,
                     section: Some(section),
@@ -105,6 +107,7 @@ impl Payload {
         };
         Self {
             bytes,
+            png: false,
             length,
             sample,
             #[cfg(windows)]
@@ -115,6 +118,16 @@ impl Payload {
         self.length
     }
     fn read<R>(&self, f: impl FnOnce(&[u8]) -> R) -> Option<R> {
+        if self.png {
+            return self.stored(|b| {
+                decode_png(b, self.length)
+                    .filter(|d| d.len() == self.length)
+                    .map(|d| f(&d))
+            })?;
+        }
+        self.stored(f)
+    }
+    fn stored<R>(&self, f: impl FnOnce(&[u8]) -> R) -> Option<R> {
         #[cfg(windows)]
         if let Some(s) = &self.section {
             return Some(f(s.read()?.bytes()));
@@ -124,10 +137,23 @@ impl Payload {
 }
 impl PartialEq for Payload {
     fn eq(&self, other: &Self) -> bool {
-        std::ptr::eq(self, other)
-            || (self.length == other.length
-                && self.sample == other.sample
-                && self.read(|a| other.read(|b| a == b)) == Some(Some(true)))
+        if std::ptr::eq(self, other) {
+            return true;
+        }
+        if self.length != other.length {
+            return false;
+        }
+        if self.png
+            && other.png
+            && self.sample == other.sample
+            && self.stored(|a| other.stored(|b| a == b)) == Some(Some(true))
+        {
+            return true;
+        }
+        if !self.png && !other.png && self.sample != other.sample {
+            return false;
+        }
+        self.read(|a| other.read(|b| a == b)) == Some(Some(true))
     }
 }
 #[cfg(test)]

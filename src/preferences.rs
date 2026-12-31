@@ -10,7 +10,7 @@ const SIZES: [usize; 4] = [48, 4, 8, 16];
 const SINGLE: [usize; 5] = [40, 1, 4, 8, 16];
 const TIMEOUT: [u64; 4] = [0, 15, 60, 720];
 const OPTIONS: [usize; 24] = [
-    4, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 3, 4, 5, 4, 1, 1, 4, 2, 2, 2, 2, 1,
+    4, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 3, 4, 5, 4, 1, 1, 4, 2, 2, 2, 2, 2,
 ];
 #[derive(Clone, Default, PartialEq, Debug)]
 struct Prefs {
@@ -190,7 +190,7 @@ fn menu_items(page: usize) -> &'static [usize] {
         0 => &[5, 0, 1, 2, 3, 4, 31],
         1 => &[6, 7, 8, 9, 10, 11, 30],
         2 => &[12, 13, 14, 15, 16, 17],
-        3 => &[32, 18, 19, 20, 21, 22, 23],
+        3 => &[32, 18, 19, 20, 21, 22, 23, 34],
         _ => &[24, 25, 26, 27, 33, 28, 29],
     }
 }
@@ -284,4 +284,15 @@ fn version(s: &str) -> Option<[u32; 3]> {
 fn version_order() {
     assert!(version("0.10.0") > version("0.9.9"));
     assert!(version("0.7.0-beta").is_none());
+}
+
+#[test]
+fn reduced_motion_keeps_old_preferences() {
+    let mut p = Prefs::default();
+    p.v[5] = 1;
+    let old = p.bytes();
+    assert_eq!(Prefs::parse(&old).unwrap().v[23], 0);
+    p.v[23] = 1;
+    assert_eq!(Prefs::parse(&p.bytes()), Some(p));
+    assert_eq!(menu_items(3).last(), Some(&34));
 }

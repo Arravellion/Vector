@@ -206,8 +206,8 @@ unsafe fn capture(
         None
     };
     drop(_guard);
-    if let Some(data) = png.and_then(|bytes| decode_png(&bytes, p.single())) {
-        return Ok(Clip::new(8, data));
+    if let Some(c) = png.and_then(|bytes| png_clip(bytes, p.single())) {
+        return Ok(Some(c));
     }
     if busy {
         return Err(());
@@ -215,10 +215,6 @@ unsafe fn capture(
     Ok(text.and_then(|data| Clip::new(13, data)))
 }
 unsafe fn write(hwnd: HWND, c: &Clip) -> bool {
-    if OpenClipboard(hwnd) == 0 {
-        return false;
-    }
-    let _guard = Open;
     let h = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, c.data.len());
     if h.is_null() {
         return false;
@@ -233,7 +229,12 @@ unsafe fn write(hwnd: HWND, c: &Clip) -> bool {
         .read(|b| std::ptr::copy_nonoverlapping(b.as_ptr(), p.cast(), b.len()))
         .is_some();
     GlobalUnlock(h);
-    if !copied || EmptyClipboard() == 0 || SetClipboardData(c.format, h).is_null() {
+    if !copied || OpenClipboard(hwnd) == 0 {
+        GlobalFree(h);
+        return false;
+    }
+    let _guard = Open;
+    if EmptyClipboard() == 0 || SetClipboardData(c.format, h).is_null() {
         GlobalFree(h);
         return false;
     }
@@ -254,6 +255,8 @@ unsafe fn send_paste() -> bool {
     SendInput(4, keys.as_ptr(), size_of::<INPUT>() as i32) == 4
 }
 const OPEN_PANEL: u32 = WM_APP + 3;
+const AFTER_OPEN: u32 = WM_APP + 8;
+const RECONNECT: u32 = WM_APP + 9;
 const EVENT: u32 = WM_APP + 2;
 const WIN_V: u32 = WM_APP + 4;
 const OPEN_SETTINGS: u32 = WM_APP + 5;
@@ -267,6 +270,11 @@ struct App {
     cursor: usize,
     ask: Option<usize>,
     ram: usize,
+    cpu_start: Option<(std::time::Instant, u64)>,
+    cpu: Option<f64>,
+    hover_start: Option<std::time::Instant>,
+    animate: bool,
+    defer_thumbs: bool,
     excluded: Exclusions,
     h: History,
     query: Vec<u16>,
@@ -330,36 +338,42 @@ impl App {
         self.confirm = false;
         self.pointer = Pointer::default();
         self.settings(false);
-        self.excluded.refresh();
-        if self.p.v[21] == 1 {
-            self.ram = memory();
-        }
         self.expiry(w);
+        self.clamp();
+        self.defer_thumbs =
+            self.p.v[22] == 0 && self.list().iter().take(6).any(|&i| self.h.0[i].format == 8);
+        self.hover_start = None;
+        self.cpu_start = None;
+        self.cpu = None;
         self.place(w);
         KillTimer(w, 4);
         self.motion = None;
         let mut enabled: i32 = 0;
-        if SystemParametersInfoW(
-            SPI_GETCLIENTAREAANIMATION,
-            0,
-            (&mut enabled as *mut i32).cast(),
-            0,
-        ) != 0
-            && enabled != 0
-        {
+        self.animate = self.p.v[23] == 0
+            && SystemParametersInfoW(
+                SPI_GETCLIENTAREAANIMATION,
+                0,
+                (&mut enabled as *mut i32).cast(),
+                0,
+            ) != 0
+            && enabled != 0;
+        if self.animate {
             let mut r = zeroed();
             GetWindowRect(w, &mut r);
             let (area, d) = work_area(POINT {
                 x: r.left,
                 y: r.top,
             });
-            let step = px(14, d);
+            let step = px(10, d);
             let offset = if area.bottom - r.bottom >= step {
                 step
             } else {
                 -(r.top - area.top).clamp(0, step)
             };
-            if offset != 0 && SetTimer(w, 4, 15, None) != 0 {
+            if SetTimer(w, 4, 15, None) != 0 {
+                let ex = GetWindowLongW(w, GWL_EXSTYLE);
+                SetWindowLongW(w, GWL_EXSTYLE, ex | WS_EX_LAYERED as i32);
+                SetLayeredWindowAttributes(w, 0, 182, LWA_ALPHA);
                 self.motion = Some((std::time::Instant::now(), r.left, r.top, offset));
                 SetWindowPos(
                     w,
@@ -372,8 +386,10 @@ impl App {
                 );
             }
         }
+        ShowWindow(w, SW_SHOWNOACTIVATE);
         SetForegroundWindow(w);
         SetFocus(w);
+        PostMessageW(w, AFTER_OPEN, 0, 0);
     }
     unsafe fn act(&mut self, w: HWND, action: u32) {
         if self.job.is_some() && matches!(action, 3 | 4 | 5) {
@@ -385,13 +401,16 @@ impl App {
             self.confirm = false
         }
         match action {
-            1 | 2 => {
+            1 | 2 | 10 => {
+                if action == 10 && i.is_none_or(|j| self.h.0[j].format != 13) {
+                    self.status = self.p.tr("Select a text clip", "Pilih item teks");
+                    return;
+                }
                 if let Some(i) = i {
                     if write(w, &self.h.0[i]) {
                         self.own = GetClipboardSequenceNumber();
                         ShowWindow(w, SW_HIDE);
-                        if action == 1
-                            && self.p.v[1] == 0
+                        if (action == 10 || action == 1 && self.p.v[1] == 0)
                             && !self.target.is_null()
                             && self.target != w
                             && SetForegroundWindow(self.target) != 0
@@ -495,8 +514,62 @@ impl App {
         }
     }
     unsafe fn event(&mut self, w: HWND, m: u32, k: usize, l: isize) {
-        if self.motion.is_some() && matches!(m, WM_LBUTTONDOWN | WM_KEYDOWN) {
+        if m == WM_TIMER && k == 5 {
+            KillTimer(w, 5);
+            if let (Some((start, base)), Some(end)) = (self.cpu_start.take(), cpu_ticks()) {
+                let cores = std::thread::available_parallelism().map_or(1, usize::from);
+                self.cpu = Some(
+                    (end.saturating_sub(base) as f64
+                        / 100000.0
+                        / start.elapsed().as_secs_f64().max(0.001)
+                        / cores as f64)
+                        .min(100.),
+                );
+                self.ram = memory();
+                InvalidateRect(w, nil(), 0);
+            }
+            return;
+        }
+        if m == WM_TIMER && k == 6 {
+            if self
+                .hover_start
+                .is_none_or(|t| t.elapsed().as_millis() >= 80)
+            {
+                KillTimer(w, 6);
+                self.hover_start = None;
+            }
+            self.redraw_hit(w, self.pointer.hot);
+            return;
+        }
+        if !self.privacy && m == WM_KEYDOWN && k == VK_F5 as usize && l & (1 << 30) == 0 {
+            self.settings(true);
+            self.page = 4;
+            self.cursor = 4;
+            self.ram = memory();
+            self.cpu = None;
+            self.cpu_start = cpu_ticks().map(|n| (std::time::Instant::now(), n));
+            if self.cpu_start.is_some() && SetTimer(w, 5, 1000, None) == 0 {
+                self.cpu_start = None;
+            }
+            InvalidateRect(w, nil(), 0);
+            return;
+        }
+        if m == RECONNECT || m == WM_KEYDOWN && k == VK_F6 as usize && l & (1 << 30) == 0 {
+            self.status = if self.p.v[5] == 0 {
+                self.p.tr("Win + V disabled", "Win + V nonaktif")
+            } else if shortcut::recover(w) {
+                self.p
+                    .tr("Win + V reconnected", "Win + V tersambung kembali")
+            } else {
+                self.p.tr("Use backup shortcut", "Pakai shortcut cadangan")
+            };
+            InvalidateRect(w, nil(), 0);
+            return;
+        }
+        if self.motion.is_some() && matches!(m, WM_LBUTTONDOWN | WM_KEYDOWN | WM_MOUSEWHEEL) {
+            clear_fade(w);
             KillTimer(w, 4);
+            self.defer_thumbs = false;
             if let Some((_, x, y, _)) = self.motion.take() {
                 SetWindowPos(
                     w,
@@ -511,24 +584,27 @@ impl App {
         }
         if m == WM_TIMER && k == 4 {
             if let Some((start, x, y, delta)) = self.motion {
-                let left = (1.0 - start.elapsed().as_secs_f32() / 0.16).max(0.0);
+                let (shift, alpha) = animation_frame(start.elapsed().as_secs_f32(), delta);
+                SetLayeredWindowAttributes(w, 0, alpha, LWA_ALPHA);
                 if IsWindowVisible(w) != 0 {
                     SetWindowPos(
                         w,
                         nil(),
                         x,
-                        y + (delta as f32 * left.powi(3)).round() as i32,
+                        y + shift,
                         0,
                         0,
                         SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER,
                     );
-                    if left > 0.0 {
+                    if alpha < 255 {
                         return;
                     }
                 }
             }
             KillTimer(w, 4);
             self.motion = None;
+            self.defer_thumbs = false;
+            clear_fade(w);
             return;
         }
         if m == WM_KEYDOWN && k == VK_F4 as usize && l & (1 << 30) == 0 {
@@ -611,8 +687,35 @@ impl App {
             }
             STORAGE_DONE => self.finish_io(w),
             WIN_V if self.p.v[5] == 0 => return,
+            AFTER_OPEN => {
+                if IsWindowVisible(w) == 0 {
+                    return;
+                }
+                self.excluded.refresh();
+                let redraw = self.defer_thumbs && self.motion.is_none() || self.p.v[21] == 1;
+                if self.motion.is_none() {
+                    self.defer_thumbs = false;
+                }
+                if self.p.v[21] == 1 {
+                    self.ram = memory()
+                }
+                if !redraw {
+                    return;
+                }
+            }
+            WM_HOTKEY if k == 2 && shortcut::registered() && self.p.v[5] != 0 => self.show(w),
+            WM_HOTKEY
+                if k == 1
+                    && self.p.v[0] == 1
+                    && IsWindowVisible(w) != 0
+                    && GetForegroundWindow() == w
+                    && !self.settings_open
+                    && !self.privacy =>
+            {
+                self.act(w, 10)
+            }
             WM_HOTKEY if k == 1 => self.show(w),
-            WIN_V => self.show(w),
+            WIN_V if !shortcut::registered() => self.show(w),
             OPEN_PANEL | OPEN_SETTINGS => {
                 if IsWindowVisible(w) == 0 {
                     self.show(w)
@@ -728,6 +831,13 @@ impl App {
                             self.act(w, 1);
                         }
                     }
+                    VK_V if down(VK_CONTROL)
+                        && down(VK_SHIFT)
+                        && !down(VK_MENU)
+                        && l & (1 << 30) == 0 =>
+                    {
+                        self.act(w, 10)
+                    }
                     VK_RETURN => self.act(w, 1),
                     VK_DELETE => self.act(w, 5),
                     80 if down(VK_CONTROL) => self.act(w, 3),
@@ -831,6 +941,14 @@ impl Canvas {
     }
 }
 include!("layout.rs");
+unsafe fn clear_fade(w: HWND) {
+    let ex = GetWindowLongW(w, GWL_EXSTYLE);
+    if ex & WS_EX_LAYERED as i32 != 0 {
+        SetLayeredWindowAttributes(w, 0, 255, LWA_ALPHA);
+        SetWindowLongW(w, GWL_EXSTYLE, ex & !(WS_EX_LAYERED as i32));
+        InvalidateRect(w, nil(), 0);
+    }
+}
 unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
     match m {
         WM_SETCURSOR if (l as u16) == HTCAPTION as u16 => {
@@ -852,8 +970,19 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
             }
             return HTCLIENT as isize;
         }
+        WM_POWERBROADCAST if k == PBT_APMRESUMEAUTOMATIC as usize => {
+            PostMessageW(w, RECONNECT, 0, 0);
+            return 1;
+        }
         WM_ENTERSIZEMOVE => {
             KillTimer(w, 4);
+            clear_fade(w);
+            STATE.with(|s| {
+                if let Ok(mut a) = s.try_borrow_mut() {
+                    a.motion = None;
+                    a.defer_thumbs = false;
+                }
+            });
         }
         WM_EXITSIZEMOVE => {
             let mut r = zeroed();
@@ -871,6 +1000,13 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
         }
         WM_DISPLAYCHANGE => {
             KillTimer(w, 4);
+            clear_fade(w);
+            STATE.with(|s| {
+                if let Ok(mut a) = s.try_borrow_mut() {
+                    a.motion = None;
+                    a.defer_thumbs = false;
+                }
+            });
             if IsWindowVisible(w) != 0 {
                 STATE.with(|s| {
                     if let Ok(a) = s.try_borrow() {
@@ -894,12 +1030,22 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
         }
         WM_PAINT => paint(w),
         WM_SHOWWINDOW if k == 0 => {
-            KillTimer(w, 4);
+            for timer in [4, 5, 6] {
+                KillTimer(w, timer);
+            }
+            clear_fade(w);
             release_surface();
             return DefWindowProcW(w, m, k, l);
         }
         WM_DPICHANGED => {
             KillTimer(w, 4);
+            clear_fade(w);
+            STATE.with(|s| {
+                if let Ok(mut a) = s.try_borrow_mut() {
+                    a.motion = None;
+                    a.defer_thumbs = false;
+                }
+            });
             let r = *(l as *const RECT);
             let (area, d) = work_area(POINT {
                 x: r.left,
@@ -971,22 +1117,34 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
             RemoveClipboardFormatListener(w);
             PostQuitMessage(0);
         }
-        UPDATE_DONE | STORAGE_DONE | WM_HOTKEY | WIN_V | OPEN_PANEL | OPEN_SETTINGS
-        | WM_CLIPBOARDUPDATE | WM_TIMER | WM_LBUTTONUP | WM_MOUSEMOVE | WM_MOUSELEAVE
-        | WM_LBUTTONDOWN | WM_CAPTURECHANGED | WM_CANCELMODE | WM_MOUSEWHEEL | WM_KEYDOWN
-        | WM_CHAR => {
+        AFTER_OPEN | RECONNECT | UPDATE_DONE | STORAGE_DONE | WM_HOTKEY | WIN_V | OPEN_PANEL
+        | OPEN_SETTINGS | WM_CLIPBOARDUPDATE | WM_TIMER | WM_LBUTTONUP | WM_MOUSEMOVE
+        | WM_MOUSELEAVE | WM_LBUTTONDOWN | WM_CAPTURECHANGED | WM_CANCELMODE | WM_MOUSEWHEEL
+        | WM_KEYDOWN | WM_CHAR => {
             STATE.with(|s| {
                 if let Ok(mut a) = s.try_borrow_mut() {
                     a.event(w, m, k, l)
                 } else if matches!(
                     m,
-                    UPDATE_DONE | STORAGE_DONE | WIN_V | OPEN_PANEL | OPEN_SETTINGS
+                    AFTER_OPEN
+                        | RECONNECT
+                        | WM_HOTKEY
+                        | UPDATE_DONE
+                        | STORAGE_DONE
+                        | WIN_V
+                        | OPEN_PANEL
+                        | OPEN_SETTINGS
                 ) {
                     PostMessageW(w, m, k, l);
                 } else if m == WM_CLIPBOARDUPDATE {
                     PostMessageW(w, EVENT, 0, 0);
                 }
             });
+            if matches!(m, WIN_V | WM_HOTKEY | OPEN_PANEL | OPEN_SETTINGS)
+                && IsWindowVisible(w) != 0
+            {
+                UpdateWindow(w);
+            }
         }
         EVENT => {
             PostMessageW(w, WM_CLIPBOARDUPDATE, 0, 0);
@@ -1115,8 +1273,7 @@ pub unsafe fn run() {
     if override_win_v && !shortcut::apply(w, true) {
         STATE.with(|s| {
             let mut a = s.borrow_mut();
-            a.p.v[5] = 0;
-            a.store();
+            a.status = "Win + V unavailable";
         });
         alert(alert_text(
             "Windows still handles Win + V. Use the backup shortcut.",
@@ -1185,9 +1342,17 @@ fn panel_toggle_windows() {
         assert_eq!(IsWindowVisible(w), 0);
         STATE.with(|s| s.borrow_mut().p.v[5] = 1);
         for size in 0..3 {
-            STATE.with(|s| s.borrow_mut().p.panel_size = size);
+            STATE.with(|s| {
+                let mut a = s.borrow_mut();
+                a.p.panel_size = size;
+                a.p.v[23] = usize::from(size == 1);
+            });
             SendMessageW(w, WIN_V, 0, 0);
             assert_ne!(IsWindowVisible(w), 0);
+            if size == 1 {
+                assert_eq!(GetWindowLongW(w, GWL_EXSTYLE) & WS_EX_LAYERED as i32, 0);
+                STATE.with(|s| assert!(s.borrow().motion.is_none()));
+            }
             UpdateWindow(w);
             assert!(SURFACE.with(|s| s.borrow().is_some()));
             STATE.with(|s| {
@@ -1208,6 +1373,14 @@ fn panel_toggle_windows() {
             assert_eq!(IsWindowVisible(w), 0);
             assert!(SURFACE.with(|s| s.borrow().is_none()));
         }
+        SendMessageW(w, WM_HOTKEY, 2, 0);
+        assert_eq!(IsWindowVisible(w), 0);
+        SendMessageW(w, WM_HOTKEY, 1, 0);
+        assert_ne!(IsWindowVisible(w), 0);
+        SendMessageW(w, WM_KEYDOWN, VK_F5 as usize, 0);
+        STATE.with(|s| assert_eq!(s.borrow().page, 4));
+        SendMessageW(w, WM_HOTKEY, 1, 0);
+        assert_eq!(IsWindowVisible(w), 0);
         STATE.with(|s| s.borrow_mut().p.v[5] = 0);
         SendMessageW(w, WIN_V, 0, 0);
         assert_eq!(IsWindowVisible(w), 0);

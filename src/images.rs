@@ -58,11 +58,11 @@ fn bitmap_clip(b: &[u8], cap: usize, previous: Option<&Clip>) -> Option<Clip> {
         private: false,
     })
 }
-fn decode_png(b: &[u8], cap: usize) -> Option<Vec<u8>> {
+fn png_reader(b: &[u8], cap: usize) -> Option<png::Reader<std::io::Cursor<&[u8]>>> {
     let mut decoder = png::Decoder::new(std::io::Cursor::new(b));
     decoder.set_limits(png::Limits { bytes: cap });
     decoder.set_transformations(png::Transformations::normalize_to_color8());
-    let mut r = decoder.read_info().ok()?;
+    let r = decoder.read_info().ok()?;
     let (w, h) = r.info().size();
     if !(1..=16384).contains(&w)
         || !(1..=16384).contains(&h)
@@ -74,6 +74,52 @@ fn decode_png(b: &[u8], cap: usize) -> Option<Vec<u8>> {
     if 40 + n * 4 > cap || r.output_buffer_size()? > n * 4 {
         return None;
     }
+    Some(r)
+}
+fn png_clip(mut bytes: Vec<u8>, cap: usize) -> Option<Clip> {
+    let cap = cap.min(LIMIT);
+    let (w, h) = png_reader(&bytes, cap)?.info().size();
+    let len = 40 + w as usize * h as usize * 4;
+    if bytes.len() >= len || len < 256 * 1024 {
+        return Clip::new(8, decode_png(&bytes, cap)?);
+    }
+    // Windows may pad the clipboard allocation after IEND.
+    let mut cursor = 8usize;
+    let mut idat = false;
+    loop {
+        let chunk = bytes.get(cursor..cursor + 8)?;
+        let size = u32::from_be_bytes(chunk[..4].try_into().ok()?) as usize;
+        cursor = cursor.checked_add(12 + size)?;
+        if cursor > bytes.len() {
+            return None;
+        }
+        if &chunk[4..] == b"IDAT" {
+            idat = true
+        }
+        if &chunk[4..] == b"IEND" {
+            if size != 0 || !idat {
+                return None;
+            }
+            break;
+        }
+    }
+    bytes.truncate(cursor);
+    let mut payload = Payload::new(bytes);
+    payload.png = true;
+    payload.length = len;
+    Some(Clip {
+        format: 8,
+        data: Arc::new(payload),
+        label: format!("{w} × {h} px").into(),
+        created: now(),
+        private: false,
+        pin: false,
+    })
+}
+fn decode_png(b: &[u8], cap: usize) -> Option<Vec<u8>> {
+    let mut r = png_reader(b, cap)?;
+    let (w, h) = r.info().size();
+    let n = w as usize * h as usize;
     let mut out = vec![0u8; 40 + n * 4];
     let info = r.next_frame(&mut out[40..]).ok()?;
     let step = info.color_type.samples();
@@ -187,4 +233,31 @@ fn bitmap_exact_stride_and_padding() {
     assert_eq!(clip.data.len(), 64);
     assert_eq!(clip.data.read(|v| v[63]), Some(99));
     assert!(bitmap_clip(&b[..147], LIMIT, None).is_none());
+}
+
+#[cfg(test)]
+#[test]
+fn lazy_png_round_trip() {
+    let mut bytes = vec![];
+    {
+        let mut enc = png::Encoder::new(&mut bytes, 1024, 512);
+        enc.set_color(png::ColorType::Rgb);
+        enc.write_header()
+            .unwrap()
+            .write_image_data(&vec![62; 1024 * 512 * 3])
+            .unwrap();
+    }
+    assert!(png_clip(bytes[..bytes.len() - 4].to_vec(), LIMIT).is_none());
+    assert!(png_clip(bytes.clone(), MB).is_none());
+    let mut c = png_clip(bytes.clone(), LIMIT).unwrap();
+    assert!(c.data.png);
+    assert_eq!(c.data.len(), 40 + 1024 * 512 * 4);
+    assert_eq!(c.data.stored(|b| b.len()), Some(bytes.len()));
+    assert_eq!(c.data, png_clip(bytes, LIMIT).unwrap().data);
+    assert_eq!(MiniCache::default().get(&c).unwrap().bgra[0], 62);
+    c.pin = true;
+    let encoded = History(vec![c.clone()]).encode().unwrap();
+    let loaded = History::decode(&encoded).unwrap();
+    assert_eq!(c.data, loaded.0[0].data);
+    assert!(!loaded.0[0].data.png);
 }
