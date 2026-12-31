@@ -14,11 +14,16 @@ RequestExecutionLevel user
 Name "Relay"
 Caption "Relay   /   ${VERSION}   •   Windows x64"
 BrandingText "Relay   /   Windows x64"
-VIProductVersion "${VERSION}.0"
+!ifndef NUMERIC_VERSION
+ !define NUMERIC_VERSION "${VERSION}"
+!endif
+VIProductVersion "${NUMERIC_VERSION}.0"
+VIAddVersionKey "ProductVersion" "${VERSION}"
+VIAddVersionKey "CompanyName" "VFadhila97"
 VIAddVersionKey "ProductName" "Relay"
 VIAddVersionKey "FileDescription" "Relay Setup"
 VIAddVersionKey "FileVersion" "${VERSION}"
-VIAddVersionKey "LegalCopyright" "Relay contributors · MIT"
+VIAddVersionKey "LegalCopyright" "Copyright (c) 2026 VFadhila97 (Relay)"
 OutFile "..\release\Relay-Setup-${VERSION}-x64.exe"
 InstallDir "$LOCALAPPDATA\Programs\Relay"
 SetCompressor /SOLID lzma
@@ -288,6 +293,7 @@ Section
  ClearErrors
  File "..\dist\Relay.exe"
  File "..\dist\LICENSE"
+ File "..\dist\THIRD-PARTY-NOTICES.txt"
  File "..\dist\GUIDE.md"
  WriteUninstaller "$Stage\Uninstall.exe"
  IfErrors early
@@ -295,6 +301,7 @@ Section
  !insertmacro Swap Relay.exe
  !insertmacro Swap GUIDE.md
  !insertmacro Swap LICENSE
+ !insertmacro Swap THIRD-PARTY-NOTICES.txt
  !insertmacro Swap Uninstall.exe
  ${IfNot} ${Silent}
    StrCpy $0 "en"
@@ -337,6 +344,7 @@ Section
  Goto done
  failed:
  !insertmacro Revert Uninstall.exe
+ !insertmacro Revert THIRD-PARTY-NOTICES.txt
  !insertmacro Revert LICENSE
  !insertmacro Revert GUIDE.md
  !insertmacro Revert Relay.exe
@@ -367,6 +375,7 @@ Section "Uninstall"
  Delete "$INSTDIR\Relay.exe"
  Delete "$INSTDIR\GUIDE.md"
  Delete "$INSTDIR\LICENSE"
+ Delete "$INSTDIR\THIRD-PARTY-NOTICES.txt"
  Delete "$INSTDIR\Uninstall.exe"
  RMDir "$INSTDIR"
  ${If} $Purge == 1

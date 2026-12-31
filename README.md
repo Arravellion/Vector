@@ -5,21 +5,24 @@
 [![Total release asset downloads](https://img.shields.io/github/downloads/VFadhila97/Relay/total?style=flat-square&label=asset%20downloads&labelColor=25282d&color=38414a)](https://github.com/VFadhila97/Relay/releases)
 [![MIT license](https://img.shields.io/badge/license-MIT-38414a?style=flat-square&labelColor=25282d)](LICENSE)
 
-**Relay** keeps copied text, images, files and supported videos within reach. Press **Win + V**, type to search, then press **Enter** to paste into the app you were using.
+# Relay
 
-![Relay history and settings panels with sample clipboard entries](docs/Panel.png)
+**Win + V** opens your clipboard history on Windows 10 and 11 x64. Type to search, select a match and press **Enter** to paste it into the previous app.
 
-[View all panels](docs/Preview.png) · [User guide](docs/GUIDE.md) · [Release notes](https://github.com/VFadhila97/Relay/releases)
+[Download for Windows](https://github.com/VFadhila97/Relay/releases/latest) · [User guide](docs/GUIDE.md) · [Changelog](CHANGELOG.md)
 
-## 01 // Quick start
+## 01 // Install
 
-1. Exit any running copy using **F2 → About → Quit Relay**. Only pinned items survive exit.
-2. Open the [latest stable release](https://github.com/VFadhila97/Relay/releases/latest). Download **Relay-Setup-…-x64.exe** and **SHA256SUMS.txt**. Verify the file, then run setup. Relay installs in `%LOCALAPPDATA%\Programs\Relay`. Launch it from Start and delete the downloaded installer. For portable use, extract the win64 ZIP to a permanent folder and keep it there.
-3. Copy text or an image. Switch to the destination app and open Relay with **Ctrl + Alt + V**.
+1. Download the x64 setup and `SHA256SUMS.txt` from the same release. Verify the installer before opening it.
+2. If Relay is running, pin important clips and choose **F2 → About → Quit Relay**. Unpinned history ends with the session.
+3. Run setup. Choose **Open Relay with Win + V**, sign-in behavior and desktop shortcut. Setup installs under `%LOCALAPPDATA%\Programs\Relay` for the current user.
 
-Installed copies check GitHub daily, verify the release checksum and install updates at the next full start. Manage this in **F2 → About → Auto-update**. Portable copies update manually.
+| Package | Updates |
+| --- | --- |
+| Installer | Checks GitHub daily by default. A verified update installs the next time Relay starts after a full exit. |
+| Portable ZIP | Extract to a permanent folder. Quit Relay before replacing files manually. |
 
-Relay runs in the background without a tray icon. Launch **Relay.exe** again to reopen the panel. To quit, choose **F2 → About → Quit Relay**.
+Manage updates under **F2 → About → Auto-update**. Versions before 0.9.0 need one manual upgrade. The SHA-256 file verifies integrity against the same release. The binaries are unsigned.
 
 <details>
 <summary>Verify your download in PowerShell</summary>
@@ -40,11 +43,22 @@ Write-Output 'SHA-256 verified'
 
 </details>
 
-## 02 // Keyboard controls
+## 02 // Search and paste
+
+| Filter | What Relay keeps |
+| --- | --- |
+| `#text` · `#link` · `#code` · `#color` | Plain text, links, code snippets and hex colors |
+| `#image` | Screenshots and supported PNG, DIB and DIBV5 images |
+| `#file` | References to files and folders. Keep originals in place. |
+| `#video` | Recognized video paths, supported temporary video streams and links with video extensions |
+
+Try `#video capture` to narrow the results. If a browser or chat app shares only a link or thumbnail, Relay retains the available data. It cannot retrieve the video from that link.
+
+## 03 // Keyboard controls
 
 | Keys | Action |
 | --- | --- |
-| **Ctrl + Alt + V** | Toggle the clipboard panel |
+| **Ctrl + Alt + V** | Default backup shortcut for elevated windows or shortcut conflicts |
 | **↑ / ↓** · **Enter** | Select an item and paste it |
 | **Ctrl + 1–6** | Use a visible row, counting from the top of the panel |
 | **Ctrl + C** | Copy the selected item without pasting |
@@ -53,19 +67,22 @@ Write-Output 'SHA-256 verified'
 | **Ctrl + F** · **F7** | Search with #video or #file · edit text before pasting |
 | **Ctrl + L** · **Esc** | Clear the search or dismiss the panel |
 | **F2** | Open settings |
+| **F5** · **F6** | Sample CPU and RAM · reconnect shortcuts |
+| **Ctrl + Enter** · **Esc** | Paste an edited draft · cancel editing |
 
-**Win + V** is enabled on fresh profiles. For existing profiles, select the Win + V option in Setup or enable **F2 → General → Replace Win + V**. Turn it off or quit Relay to restore the Windows shortcut. Windows clipboard history and sync remain independent.
+**Win + V** is enabled on fresh profiles. For existing profiles, select the Win + V option in Setup or enable **F2 → General → Replace Win + V**. Turn it off or quit Relay to restore the Windows shortcut. Task Manager and other elevated apps may still open Windows clipboard history.
 
 Drag the header to save a position. **F2 → Display → Panel size** cycles through Compact (default), Medium and Large. **F2 → General → Language** switches between English and Bahasa Indonesia immediately.
 
-## 03 // Local storage
+## 04 // Local storage
 
 - **Session history** holds up to 25 items or 48 MiB of clipboard data. Unpinned items disappear when Relay exits.
 - **Pins and backups** use Windows DPAPI under your Windows account. Relay stores them in `%LOCALAPPDATA%\RelayClip`.
-- **Supported formats** include Unicode text and static PNG and 24/32-bit DIB or DIBV5 images. Rich text is captured as plain text when available.
+- **Temporary videos** share a separate 100 MiB disk cache in `%LOCALAPPDATA%\RelayClip\VideoCache`. These files are unencrypted. Cleanup removes files older than 24 hours on a subsequent sweep.
+- **History limits** cover clipboard data only. Use F5 to sample actual process memory. Windows clipboard history and sync have separate settings.
 - **Pause** stops new captures in Relay. Use it before copying sensitive information. Preview masking alone does not prevent storage.
 
-## 04 // Build
+## 05 // Build
 
 Use stable Rust with the x64 MSVC toolchain, Visual Studio C++ Build Tools, and the Windows SDK.
 
@@ -76,6 +93,10 @@ cargo build --release --locked
 ```
 
 [GitHub Actions](.github/workflows/windows.yml) tests and builds Relay on Windows. Pushing a version tag such as `v1.2.3` publishes a per-user installer, portable ZIP and SHA-256 checksums. Tags such as `v1.2.3-rc.1` publish prereleases.
+
+## 06 // License and credits
+
+Relay is distributed under the [MIT License](LICENSE). Clipboard functionality builds on VaultClip by awmhathif. Both packages include [third-party notices](THIRD-PARTY-NOTICES.txt).
 
 ---
 

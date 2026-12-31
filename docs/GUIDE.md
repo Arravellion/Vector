@@ -4,7 +4,7 @@ A local clipboard manager for 64-bit Windows 10 and 11. It uses Rust and Win32/G
 
 ## Installation and updates
 
-Pin anything important before closing Relay via F2 → About → Quit Relay. Only pins survive exit. Run the x64 installer once to upgrade from 0.8.0. Setup installs into `%LOCALAPPDATA%\Programs\Relay`. Uninstall through Windows Settings → Apps. Keep your data unless you want to remove pins and preferences.
+Pin anything important before closing Relay via F2 → About → Quit Relay. Only pins survive exit. For versions before 0.9.0, download and run the latest x64 installer once. Setup installs into `%LOCALAPPDATA%\Programs\Relay`. Uninstall through Windows Settings → Apps. Keep your data unless you want to remove pins and preferences.
 
 Installed copies check GitHub daily by default. Disable this under F2 → About → Auto-update. Relay downloads a newer stable setup in the background and checks SHA-256 against SHA256SUMS.txt from the same HTTPS release. This verifies file integrity without a publisher signature. Relay verifies the file again and runs setup silently on the next full start. Opening the panel alone does not restart Relay. Clipboard contents stay local.
 
@@ -16,7 +16,7 @@ For portable use, extract the ZIP to a permanent folder. Disable startup before 
 
 ## Files and videos
 
-Relay retains paths for local files and folders. Keep the originals in place. Apps that offer a supported virtual video can supply the first matching stream. Relay stores temporary videos as unencrypted files under `%LOCALAPPDATA%\RelayClip\VideoCache` with a shared 100 MiB limit. Cleanup removes expired files older than 24 hours on a subsequent sweep. Temporary videos cannot be pinned. A URL stays a link. Relay cannot recover video bytes from an app that supplies only a thumbnail or link.
+Relay retains up to 256 paths per copy for local files and folders. Video extensions include MP4, MKV, MOV, AVI, WebM, M4V, WMV, MPEG, MPG, 3GP and TS. Keep the originals in place. Apps that offer a supported virtual video can supply the first matching stream. Relay stores temporary videos as unencrypted files under `%LOCALAPPDATA%\RelayClip\VideoCache` with a shared 100 MiB limit. Cleanup removes expired files older than 24 hours on a subsequent sweep. Temporary videos cannot be pinned. A URL stays a link. Relay cannot recover video bytes from an app that supplies only a thumbnail or link.
 
 ## Panel navigation
 
@@ -45,7 +45,7 @@ Test manually at Windows scaling levels of 100%, 125%, and 150%. Move the pointe
 ## Replace Win + V
 
 1. Choose **Open Relay with Win + V** and optionally **Start at sign-in** in setup preferences. Change the shortcut later under F2 → General → Replace Win + V.
-2. Close Settings and the panel with Esc twice. In the destination app, press Win + V. Ctrl + Alt + V and any selected global shortcut continue to work.
+2. Close Settings and the panel with Esc twice. In the destination app, press Win + V. The configured backup shortcut remains available.
 3. Turn the option off or choose F2 → Tentang (About) → Keluar dari Relay (Quit Relay) to restore the Windows Win + V shortcut. A saved, enabled option is applied again while Relay is running. Enable Mulai bersama Windows (Start with Windows) if you want it to start automatically.
 
 Relay does not change Windows history settings, shortcut registry entries, or the Explorer process. Windows Clipboard History may still record copies separately. The Windows Clipboard row in Privacy opens the Windows settings page. Do not enable another Win + V mapping at the same time.
@@ -60,7 +60,7 @@ Test manually in Windows with Notepad. Check the left and right Win keys, hold V
 
 ## Position and settings
 
-Drag the RELAY area or the empty space between the logo and Pause. After releasing, the panel saves its position and uses Terakhir (Last position) mode. Press F2 or click Settings, then Tampilan (Display), to choose Dekat kursor (Near cursor) or Tengah layar (Center screen). Reset position places the panel in the center of the active monitor. If a monitor is disconnected, the position is limited to the available work area. The panel remains 460 × 540 logical units in size.
+Drag the RELAY area or the empty space between the logo and Pause. After releasing, the panel saves its position and uses Terakhir (Last position) mode. Press F2 or click Settings, then Tampilan (Display), to choose Dekat kursor (Near cursor) or Tengah layar (Center screen). Reset position places the panel in the center of the active monitor. If a monitor is disconnected, the position is limited to the available work area. The panel follows the selected size and monitor DPI.
 
 Click a row to change an option. Tab or the left and right arrow keys move between categories. ↑ and ↓ select a row, Enter changes an option, and Esc goes back. Settings are saved immediately to %LOCALAPPDATA%\RelayClip\settings.dat.
 
@@ -69,14 +69,14 @@ Click a row to change an option. Tab or the left and right arrow keys move betwe
 - Data — 10, 20, or 25 items; 4, 8, 16 or 48 MiB total, with 1, 4, 8, 16 or 40 MiB per copy; and expiration after 15 minutes, 1 hour, 12 hours, or never. The smallest limit applies. Options that would affect pinned items are skipped.
 - Cadangan lokal (Local backup) — save encrypted pins to pins.backup in the data folder. Restore replaces the entire active history. Use the same Windows account on the same computer. Backups remain after Hapus semua item (Clear all items). Delete the backup file too if it is no longer needed.
 - Tampilan (Display) — position, behavior when focus changes, always-on-top, RAM samples, and thumbnails. The focus behavior and always-on-top options can be set separately. Settings remain open when focus changes.
-- Tentang (About) — version, data size, memory samples, data folder, and exit. Previews are simulations with example data. RAM values shown in images are not measurements.
+- Tentang (About) — version, update checks, automatic updates, data size, memory samples, data folder and exit. Previews are simulations with example data. RAM values shown in images are not measurements.
 
 ## Using Relay
 
-1. Extract the ZIP and open Relay.exe. This portable app is unsigned. Close the panel with Esc. Relay continues running without a tray icon. Run Relay.exe again to reopen the panel.
-2. Copy text or an image. In the destination app, press Ctrl+Alt+V. Win+V is also available if enabled. If another app uses the shortcut, run Relay.exe --settings to change it.
+1. Launch Relay from Start. For the portable ZIP, extract it first and open Relay.exe. Close the panel with Esc. Relay continues running without a tray icon. Run Relay.exe again to reopen the panel.
+2. Copy text, an image or a file. Press Win+V in the destination app or use your configured backup shortcut. If another app uses the shortcut, run Relay.exe --settings to change it.
 3. Type to search. Select an item with the arrow keys, mouse wheel, Home, or End. Click the row or press Enter to paste. If Relay cannot return focus or the destination app is running as administrator, paste manually with Ctrl+V.
-4. Click Pause to stop recording. To quit, press F2 → Tentang (About) → Keluar dari Relay (Quit Relay) or run Relay.exe --quit. To remove Relay, disable Mulai bersama Windows (Start with Windows), quit Relay, and delete the program folder. Pinned items are stored separately.
+4. Click Pause to stop recording. To quit, press F2 → Tentang (About) → Keluar dari Relay (Quit Relay) or run Relay.exe --quit. For an installed copy, uninstall via Windows Settings → Apps. To remove a portable copy, disable Mulai bersama Windows (Start with Windows), quit Relay, and delete the program folder. Pinned items are stored separately.
 
 | Key | Action |
 |---|---|
@@ -105,11 +105,11 @@ cargo test --locked
 cargo build --release --locked
 ~~~
 
-The local executable is written to target\release\relay-clip.exe. The Windows workflow includes DPAPI tests. The portable development package is cross-compiled with Rust 1.88. GitHub Actions uses MSVC. 52 logic tests pass on Linux. Windows integration has not been tested directly.
+The local executable is written to target\release\relay-clip.exe. The Windows workflow includes DPAPI tests. GitHub Actions builds the release with MSVC and tests installation, reinstallation and removal.
 
-Test manually with Notepad and Paint. Check Unicode text and image pasting, search, Pause, and cleanup. Pin one item, quit Relay, and open it again. Only pinned items should remain.
+Test manually with Notepad, Paint and File Explorer. Copy an MP4, search #video and paste into a different folder. Check Unicode text and image pasting, search, Pause, and cleanup. Pin one item, quit Relay, and open it again. Only pinned items should remain.
 
-Run the following script from PowerShell while the panel is hidden, then repeat it while copying images. CPU use is normalized against the number of logical processors. The RAM peak comes from samples taken once per second.
+In the portable ZIP or source repository, run the following script from PowerShell while the panel is hidden, then repeat it while copying images. CPU use is normalized against the number of logical processors. The RAM peak comes from samples taken once per second.
 
 ~~~powershell
 .\Measure-Relay.ps1 -Seconds 30
@@ -123,4 +123,8 @@ Drag the panel to a second monitor and release it. Press Esc and open the panel 
 
 Run Relay.exe again to open the active instance. The --settings argument opens Settings, --quit stops Relay, and --background starts Relay in hidden mode. The older --tray argument is only an alias for --background. Old startup entries continue to work if the executable location is unchanged. Before testing, close VaultClip and older Relay versions.
 
-To inspect the executable before running it, compare the output of Get-FileHash .\Relay.exe -Algorithm SHA256 with SHA256SUMS. The binary is not signed.
+For a portable copy, compare `Get-FileHash .\Relay.exe -Algorithm SHA256` with SHA256SUMS in the extracted folder. For the installer, compare the downloaded setup file with its entry in SHA256SUMS.txt from the same release. The binaries are unsigned.
+
+## License and notices
+
+Both packages include LICENSE for Relay and THIRD-PARTY-NOTICES.txt for upstream code and dependencies.

@@ -21,7 +21,41 @@ fn main() {
     }
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     fs::copy("assets/Relay.ico", out.join("Relay.ico")).unwrap();
-    fs::write(out.join("relay.rc"), "101 ICON \"Relay.ico\"\n").unwrap();
+    let version = env!("CARGO_PKG_VERSION");
+    let numeric = ["MAJOR", "MINOR", "PATCH"]
+        .map(|part| env::var(format!("CARGO_PKG_VERSION_{part}")).unwrap())
+        .join(",");
+    let resource = format!(
+        r#"
+101 ICON "Relay.ico"
+1 VERSIONINFO
+FILEVERSION {numeric},0
+PRODUCTVERSION {numeric},0
+FILEOS 0x40004
+FILETYPE 1
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName", "VFadhila97\0"
+            VALUE "FileDescription", "Relay Clipboard Manager\0"
+            VALUE "FileVersion", "{version}\0"
+            VALUE "InternalName", "Relay\0"
+            VALUE "LegalCopyright", "Copyright (c) 2026 VFadhila97 (Relay)\0"
+            VALUE "OriginalFilename", "Relay.exe\0"
+            VALUE "ProductName", "Relay\0"
+            VALUE "ProductVersion", "{version}\0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END
+"#
+    );
+    fs::write(out.join("relay.rc"), resource).unwrap();
     let (mut cmd, file) = if env::var("CARGO_CFG_TARGET_ENV").unwrap() == "msvc" {
         let mut cmd = Command::new(rc());
         cmd.args(["/nologo", "/forelay.res", "relay.rc"]);

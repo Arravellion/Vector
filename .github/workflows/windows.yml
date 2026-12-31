@@ -56,7 +56,7 @@ jobs:
         run: |
           New-Item -ItemType Directory dist | Out-Null
           Copy-Item target/release/relay-clip.exe dist/Relay.exe
-          Copy-Item -LiteralPath @('LICENSE', 'docs/GUIDE.md', 'Measure-Relay.ps1') -Destination dist/
+          Copy-Item -LiteralPath @('LICENSE', 'THIRD-PARTY-NOTICES.txt', 'docs/GUIDE.md', 'Measure-Relay.ps1') -Destination dist/
           $hash = (Get-FileHash dist/Relay.exe -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  Relay.exe" | Set-Content dist/SHA256SUMS -Encoding ascii
       - name: Test background startup, reopen and exit
@@ -84,7 +84,8 @@ jobs:
           }
           $version = (Get-Content Cargo.toml | Select-String '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
           New-Item -ItemType Directory release -Force | Out-Null
-          & $compiler /V2 "/DVERSION=$version" installer\Relay.nsi
+          $numeric = ($version -split '[-+]')[0]
+          & $compiler /V2 "/DVERSION=$version" "/DNUMERIC_VERSION=$numeric" installer\Relay.nsi
           if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed' }
           $setup = (Resolve-Path "release/Relay-Setup-$version-x64.exe").Path
           $dir = Join-Path $env:LOCALAPPDATA 'Programs\Relay'
@@ -92,6 +93,9 @@ jobs:
           $p = Start-Process $setup -ArgumentList '/S' -Wait -PassThru
           if ($p.ExitCode -ne 0 -or !(Test-Path $link)) { throw 'Missing Start menu shortcut or setup failed' }
           if ((Get-FileHash "$dir\Relay.exe").Hash -ne (Get-FileHash dist/Relay.exe).Hash) { throw 'Installed executable mismatch' }
+          foreach ($doc in 'LICENSE', 'THIRD-PARTY-NOTICES.txt', 'GUIDE.md') {
+            if ((Get-FileHash "$dir/$doc" -ErrorAction Stop).Hash -ne (Get-FileHash "dist/$doc").Hash) { throw "Installed document mismatch $doc" }
+          }
           $again = Start-Process $setup -ArgumentList '/S' -Wait -PassThru
           if ($again.ExitCode -ne 0 -or (Get-FileHash "$dir\Relay.exe").Hash -ne (Get-FileHash dist/Relay.exe).Hash) { throw 'Update failed' }
           $u = Start-Process "$dir\Uninstall.exe" -ArgumentList '/S' -PassThru -Wait
@@ -118,7 +122,7 @@ jobs:
           with (out / "notes.md").open("wb") as notes:
               subprocess.run([sys.executable, "-X", "utf8", ".github/scripts/release_notes.py", os.environ["TAG"]], stdout=notes, check=True)
           archive = out / f"Relay-{os.environ['TAG']}-win64.zip"
-          files = ["Relay.exe", "GUIDE.md", "Measure-Relay.ps1", "LICENSE", "SHA256SUMS"]
+          files = ["Relay.exe", "GUIDE.md", "Measure-Relay.ps1", "LICENSE", "THIRD-PARTY-NOTICES.txt", "SHA256SUMS"]
           with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
               for name in files:
                   z.write(Path("dist") / name, name)
@@ -160,10 +164,54 @@ jobs:
         run: |
           set -euo pipefail
           sha256sum --check SHA256SUMS.txt
-          flags=()
-          if [[ "${TAG%%+*}" == *-* ]]; then
-            flags+=(--prerelease --latest=false)
-          fi
           test -s notes.md
-          gh release create "$TAG" --verify-tag --generate-notes --notes "$(cat notes.md)" --title "Relay $TAG" \
-            "${flags[@]}" "Relay-$TAG-win64.zip" "Relay-Setup-${TAG#v}-x64.exe" SHA256SUMS.txt
+          files=("Relay-$TAG-win64.zip" "Relay-Setup-${TAG#v}-x64.exe" SHA256SUMS.txt)
+          flags=()
+          if [[ "${TAG%%+*}" == *-* ]]; then flags+=(--prerelease); fi
+          api="repos/$GH_REPO/releases"
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          publish() {
+            local matches release draft name asset id uploaded=0
+            matches=$(gh api --paginate "$api?per_page=100" |
+              jq -sc --arg tag "$TAG" '[.[][] | select(.tag_name == $tag)]') || return 1
+            case $(jq length <<<"$matches") in
+              0)
+                gh release create "$TAG" --draft --verify-tag --title "Relay $TAG" \
+                  --notes-file notes.md "${flags[@]}" || return 1
+                return 1 ;;
+              1) ;;
+              *) echo "::error::Multiple releases found for $TAG"; exit 1 ;;
+            esac
+            id=$(jq -r '.[0].id' <<<"$matches") || return 1
+            [[ "$id" =~ ^[0-9]+$ ]] || return 1
+            release=$(gh api "$api/$id") || return 1
+            [[ $(jq -r .tag_name <<<"$release") == "$TAG" ]] || return 1
+            draft=$(jq -r .draft <<<"$release") || return 1
+            for name in "${files[@]}"; do
+              asset=$(jq -r --arg n "$name" '.assets[] | select(.name == $n) | .url' <<<"$release") || return 1
+              if [[ -z "$asset" ]]; then
+                [[ "$draft" == true ]] || return 1
+                gh release upload "$TAG" "$name" || return 1
+                uploaded=1
+              else
+                gh api -H 'Accept: application/octet-stream' "$asset" > "$tmp/$name" || return 1
+                if ! cmp -s "$tmp/$name" "$name"; then
+                  echo "::error::Existing asset differs from this build ($name). No overwrite."
+                  exit 1
+                fi
+              fi
+            done
+            if (( uploaded )); then return 1; fi
+            if [[ "$draft" == true ]]; then
+              gh api --method PATCH "$api/$id" -F draft=false --silent || return 1
+            fi
+            gh api "$api/$id" | jq -e '.draft == false' >/dev/null || return 1
+          }
+          for delay in 0 1 2 5 15 30 60; do
+            sleep "$delay"
+            if publish; then exit 0; fi
+            echo "Checking release progress on the next pass."
+          done
+          echo "::error::Could not confirm publication for $TAG."
+          exit 1

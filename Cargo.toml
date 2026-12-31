@@ -1,8 +1,11 @@
 [package]
 name="relay-clip"
-version="0.9.0"
+version="0.9.1"
 edition="2021"
 license="MIT"
+description="A lightweight Windows clipboard manager for text, images, files and videos"
+repository="https://github.com/VFadhila97/Relay"
+readme="README.md"
 [dependencies]
 png="0.18"
 

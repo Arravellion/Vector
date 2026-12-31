@@ -22,7 +22,7 @@ impl Drop for Internet {
 }
 unsafe fn fetch(url: &str, cap: usize) -> Option<(String, Vec<u8>)> {
     let h = InternetOpenW(
-        w!("Relay/0.9"),
+        wide(concat!("Relay/", env!("CARGO_PKG_VERSION"))).as_ptr(),
         INTERNET_OPEN_TYPE_PRECONFIG,
         nil(),
         nil(),

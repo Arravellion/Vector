@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.1
+
+- Refresh the guide and README for search, video storage, shortcuts and automatic updates.
+- Show the build version in Windows file properties and use it in the update client.
+- Ship the Relay MIT license and separate third-party notices with both Windows packages.
+- Resume interrupted GitHub publication after API failures and check existing assets before retrying.
+
 ## 0.9.0
 
 - Search with a native text field, selection, caret and filter menu. Edit a text copy before pasting with F7.

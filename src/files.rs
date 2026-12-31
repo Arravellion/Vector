@@ -165,7 +165,7 @@ fn update_policy() {
     assert!(newer_release("1.20.0"));
     for v in [
         "0.8.0",
-        "0.9.0",
+        env!("CARGO_PKG_VERSION"),
         "1.0.0-rc1",
         "../1.2.3",
         "1.2.3/installer",
