@@ -10,22 +10,25 @@ mod mapped {
     pub struct View(MEMORY_MAPPED_VIEW_ADDRESS, usize);
     impl Section {
         // Unnamed page-file section. Only construction has a writable view.
-        pub fn new(bytes: &[u8]) -> Option<Self> {
+        pub fn new(header: &[u8], bytes: &[u8]) -> Option<Self> {
+            let length = header.len() + bytes.len();
             unsafe {
                 let handle = CreateFileMappingW(
                     INVALID_HANDLE_VALUE,
                     null(),
                     PAGE_READWRITE,
                     0,
-                    bytes.len() as u32,
+                    length as u32,
                     null(),
                 );
                 if handle.is_null() {
                     return None;
                 }
-                let section = Self(OwnedHandle::from_raw_handle(handle), bytes.len());
+                let section = Self(OwnedHandle::from_raw_handle(handle), length);
                 let view = section.map(FILE_MAP_WRITE)?;
-                std::ptr::copy_nonoverlapping(bytes.as_ptr(), view.0.Value.cast(), bytes.len());
+                let dst = view.0.Value.cast::<u8>();
+                std::ptr::copy_nonoverlapping(header.as_ptr(), dst, header.len());
+                std::ptr::copy_nonoverlapping(bytes.as_ptr(), dst.add(header.len()), bytes.len());
                 drop(view);
                 Some(section)
             }
@@ -64,12 +67,26 @@ struct Payload {
     section: Option<mapped::Section>,
 }
 impl Payload {
+    fn sample_parts(header: &[u8], data: &[u8]) -> [u8; 16] {
+        let length = header.len() + data.len();
+        std::array::from_fn(|i| {
+            let at = i * (length - 1) / 15;
+            if at < header.len() {
+                header[at]
+            } else {
+                data[at - header.len()]
+            }
+        })
+    }
     fn new(data: Vec<u8>) -> Self {
-        let length = data.len();
-        let sample = std::array::from_fn(|i| data[i * (length - 1) / 15]);
+        Self::from_parts(&[], std::borrow::Cow::Owned(data))
+    }
+    fn from_parts(header: &[u8], data: std::borrow::Cow<'_, [u8]>) -> Self {
+        let length = header.len() + data.len();
+        let sample = Self::sample_parts(header, &data);
         #[cfg(windows)]
         if length >= 256 * 1024 {
-            if let Some(section) = mapped::Section::new(&data) {
+            if let Some(section) = mapped::Section::new(header, &data) {
                 return Self {
                     bytes: Vec::new(),
                     length,
@@ -78,8 +95,16 @@ impl Payload {
                 };
             }
         }
+        let bytes = if header.is_empty() {
+            data.into_owned()
+        } else {
+            let mut all = Vec::with_capacity(length);
+            all.extend_from_slice(header);
+            all.extend_from_slice(&data);
+            all
+        };
         Self {
-            bytes: data,
+            bytes,
             length,
             sample,
             #[cfg(windows)]

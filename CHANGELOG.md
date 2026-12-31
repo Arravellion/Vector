@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.1
+
+- Copy supported DIB and DIBV5 pixels directly into history storage without allocating a full intermediate bitmap.
+- Reuse the most recent image after comparing the complete normalized bitmap. Preserve pin decisions made during pending saves.
+- Skip stale search filters when new clipboard items arrive while the panel is hidden.
+
 ## 0.7.0
 
 - Capture common screenshots, DIBV5 and static PNG ahead of text. Retry busy clipboard reads and skip duplicate notifications.

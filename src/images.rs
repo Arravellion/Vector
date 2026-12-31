@@ -1,5 +1,5 @@
 // All internal images use a packed 40-byte BI_RGB header, including restored pins.
-fn normalize(mut b: Vec<u8>) -> Option<Vec<u8>> {
+fn bitmap_clip(b: &[u8], cap: usize, previous: Option<&Clip>) -> Option<Clip> {
     let word = |i: usize| Some(u32::from_le_bytes(b.get(i..i + 4)?.try_into().ok()?));
     let header = word(0)? as usize;
     if !matches!(header, 40 | 52 | 56 | 108 | 124) || b.len() < header || word(32)? != 0 {
@@ -23,15 +23,40 @@ fn normalize(mut b: Vec<u8>) -> Option<Vec<u8>> {
     if offset > b.len() || (header == 124 && word(116)? != 0) {
         return None;
     }
-    if offset != 40 {
-        b.copy_within(offset.., 40);
-        b.truncate(b.len() - offset + 40);
-        b[..4].copy_from_slice(&40u32.to_le_bytes());
-        b[16..24].fill(0);
+    // Keep the original pixels borrowed until the history buffer owns them.
+    let mut info: [u8; 40] = b[..40].try_into().ok()?;
+    info[..4].copy_from_slice(&40u32.to_le_bytes());
+    info[16..24].fill(0);
+    let (w, h, len) = dib_dimensions(&info)?;
+    if 40 + len > cap.min(LIMIT) {
+        return None;
     }
-    let (w, h) = dib(&b)?;
-    b.truncate(40 + (w as usize * (b[14] as usize / 8)).next_multiple_of(4) * h as usize);
-    Some(b)
+    let pixels = b.get(offset..offset + len)?;
+    if let Some(last) = previous.filter(|c| c.format == 8 && c.data.len() == 40 + len) {
+        if last.data.sample == Payload::sample_parts(&info, pixels)
+            && last
+                .data
+                .read(|old| old[..40] == info && &old[40..] == pixels)
+                == Some(true)
+        {
+            return Some(Clip {
+                pin: false,
+                created: now(),
+                ..last.clone()
+            });
+        }
+    }
+    Some(Clip {
+        format: 8,
+        data: Arc::new(Payload::from_parts(
+            &info,
+            std::borrow::Cow::Borrowed(pixels),
+        )),
+        label: format!("{w} × {h} px").into(),
+        pin: false,
+        created: now(),
+        private: false,
+    })
 }
 fn decode_png(b: &[u8], cap: usize) -> Option<Vec<u8>> {
     let mut decoder = png::Decoder::new(std::io::Cursor::new(b));
@@ -98,12 +123,13 @@ mod image_tests {
                 b[48] = 255;
             }
             b[offset] = 99;
-            let d = normalize(b.clone()).unwrap();
+            let clip = bitmap_clip(&b, LIMIT, None).unwrap();
+            let d = clip.data.read(|v| v.to_vec()).unwrap();
             assert_eq!(d.len(), 44);
             assert_eq!(d[40], 99);
             assert_eq!(dib(&d), Some((1, 1)));
             b.pop();
-            assert!(normalize(b).is_none());
+            assert!(bitmap_clip(&b, LIMIT, None).is_none());
         }
     }
     #[test]
@@ -127,4 +153,38 @@ mod image_tests {
     fn uhd_fits() {
         assert!(3840 * 2160 * 4 + 40 <= Prefs::default().single());
     }
+}
+
+#[test]
+fn repeat_capture_reuses_only_exact_pixels() {
+    let mut b = vec![0; 40 + 1024 * 512 * 4];
+    b[0] = 40;
+    b[5] = 4;
+    b[9] = 2;
+    b[12] = 1;
+    b[14] = 32;
+    let mut first = bitmap_clip(&b, LIMIT, None).unwrap();
+    first.pin = true;
+    let second = bitmap_clip(&b, LIMIT, Some(&first)).unwrap();
+    assert!(Arc::ptr_eq(&first.data, &second.data));
+    assert!(!second.pin);
+    b[12345] = 1;
+    let changed = bitmap_clip(&b, LIMIT, Some(&first)).unwrap();
+    assert_ne!(first.data, changed.data);
+    assert_eq!(changed.data, Arc::new(Payload::new(b.clone())));
+    assert!(bitmap_clip(&b, b.len() - 1, None).is_none());
+}
+#[test]
+fn bitmap_exact_stride_and_padding() {
+    let mut b = vec![0; 160];
+    b[0] = 124;
+    b[4] = 3;
+    b[8] = 2;
+    b[12] = 1;
+    b[14] = 24;
+    b[147] = 99;
+    let clip = bitmap_clip(&b, 64, None).unwrap();
+    assert_eq!(clip.data.len(), 64);
+    assert_eq!(clip.data.read(|v| v[63]), Some(99));
+    assert!(bitmap_clip(&b[..147], LIMIT, None).is_none());
 }

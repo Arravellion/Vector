@@ -91,6 +91,13 @@ impl Drop for Open {
     }
 }
 unsafe fn read(f: u32, limit: usize) -> Option<Vec<u8>> {
+    with_clipboard_bytes(f, limit, |b| b.to_vec())
+}
+unsafe fn with_clipboard_bytes<R>(
+    f: u32,
+    limit: usize,
+    consume: impl FnOnce(&[u8]) -> R,
+) -> Option<R> {
     let h = GetClipboardData(f);
     if h.is_null() {
         return None;
@@ -103,11 +110,16 @@ unsafe fn read(f: u32, limit: usize) -> Option<Vec<u8>> {
     if p.is_null() {
         return None;
     }
-    let v = std::slice::from_raw_parts(p as *const u8, n).to_vec();
+    let v = consume(std::slice::from_raw_parts(p as *const u8, n));
     GlobalUnlock(h);
     Some(v)
 }
-unsafe fn capture(hwnd: HWND, p: &Prefs, excluded: &[String]) -> Result<Option<Clip>, ()> {
+unsafe fn capture(
+    hwnd: HWND,
+    p: &Prefs,
+    excluded: &[String],
+    previous: Option<&Clip>,
+) -> Result<Option<Clip>, ()> {
     if OpenClipboard(hwnd) == 0 {
         return Err(());
     }
@@ -168,18 +180,19 @@ unsafe fn capture(hwnd: HWND, p: &Prefs, excluded: &[String]) -> Result<Option<C
             if f == 0 || IsClipboardFormatAvailable(f) == 0 {
                 continue;
             }
-            let Some(bytes) = read(f, p.single() + 256) else {
-                busy |= GetClipboardData(f).is_null();
-                continue;
-            };
-            if f != 8 && f != 17 {
+            if matches!(f, 8 | 17) {
+                match with_clipboard_bytes(f, p.single() + 256, |b| {
+                    bitmap_clip(b, p.single(), previous)
+                }) {
+                    Some(Some(c)) => return Ok(Some(c)),
+                    Some(None) => continue,
+                    None => busy |= GetClipboardData(f).is_null(),
+                }
+            } else if let Some(bytes) = read(f, p.single() + 256) {
                 png = Some(bytes);
                 break;
-            }
-            let image = normalize(bytes);
-            if let Some(data) = image.filter(|b| b.len() <= p.single()) {
-                drop(_guard);
-                return Ok(Clip::new(8, data));
+            } else {
+                busy |= GetClipboardData(f).is_null();
             }
         }
     }
@@ -444,6 +457,10 @@ impl App {
     }
     unsafe fn receive(&mut self, w: HWND, clips: impl Iterator<Item = Clip>) {
         self.preview = false;
+        if IsWindowVisible(w) == 0 {
+            self.query.clear();
+            self.only = false;
+        }
         let selected = if IsWindowVisible(w) != 0 {
             self.list()
                 .get(self.pos)
@@ -622,7 +639,7 @@ impl App {
                 {
                     return;
                 }
-                let captured = capture(w, &self.p, &self.excluded.names);
+                let captured = capture(w, &self.p, &self.excluded.names, self.h.0.first());
                 if captured.is_ok() {
                     self.seen = sequence;
                 }
@@ -1256,13 +1273,13 @@ fn image_clipboard_windows() {
             }
             CloseClipboard();
             let mut prefs = Prefs::default();
-            let c = capture(w, &prefs, &[]).unwrap().unwrap();
+            let c = capture(w, &prefs, &[], None).unwrap().unwrap();
             assert_eq!(c.format, 8);
             assert_eq!(c.data.read(|v| v[40]), Some(42));
             prefs.v[8] = 1;
-            assert_eq!(capture(w, &prefs, &[]).unwrap().unwrap().format, 13);
+            assert_eq!(capture(w, &prefs, &[], None).unwrap().unwrap().format, 13);
             assert!(write(w, &c));
-            let pasted = capture(w, &Prefs::default(), &[]).unwrap().unwrap();
+            let pasted = capture(w, &Prefs::default(), &[], None).unwrap().unwrap();
             assert_eq!(pasted.data, c.data);
         }
         DestroyWindow(w);

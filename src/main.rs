@@ -35,6 +35,10 @@ struct Clip {
     private: bool,
 }
 fn dib(b: &[u8]) -> Option<(i32, i32)> {
+    let (w, h, len) = dib_dimensions(b)?;
+    (40 + len <= b.len()).then_some((w, h))
+}
+fn dib_dimensions(b: &[u8]) -> Option<(i32, i32, usize)> {
     if b.len() < 40
         || b[..4] != 40u32.to_le_bytes()
         || b[12..14] != [1, 0]
@@ -51,7 +55,7 @@ fn dib(b: &[u8]) -> Option<(i32, i32)> {
         return None;
     }
     let stride = (w as usize * b[14] as usize).div_ceil(32) * 4;
-    (40 + stride * h as usize <= b.len()).then_some((w, h))
+    Some((w, h, stride * h as usize))
 }
 impl Clip {
     fn new(format: u32, mut data: Vec<u8>) -> Option<Self> {
