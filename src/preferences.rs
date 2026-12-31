@@ -18,21 +18,29 @@ struct Prefs {
     x: i32,
     y: i32,
     placed: bool,
+    indonesian: bool,
+    panel_size: usize,
 }
 impl Prefs {
     fn bytes(&self) -> Vec<u8> {
-        let mut out = b"RLY2".to_vec();
+        let mut out = b"RLY3".to_vec();
         out.extend(self.v.map(|n| n as u8));
         out.extend(self.x.to_le_bytes());
         out.extend(self.y.to_le_bytes());
         out.push(self.placed as u8);
+        out.extend([self.indonesian as u8, self.panel_size as u8]);
         out
     }
     fn parse(b: &[u8]) -> Option<Self> {
-        if b.len() != 37 || !b.starts_with(b"RLY2") {
-            return None;
-        }
         let mut p = Self::default();
+        match (b.get(..4)?, b.len()) {
+            (b"RLY2", 37) => {}
+            (b"RLY3", 39) if b[37] <= 1 && b[38] < 3 => {
+                p.indonesian = b[37] == 1;
+                p.panel_size = b[38] as usize;
+            }
+            _ => return None,
+        }
         for (i, n) in b[4..28].iter().enumerate() {
             if *n as usize >= OPTIONS[i] {
                 return None;
@@ -43,6 +51,16 @@ impl Prefs {
         p.y = i32::from_le_bytes(b[32..36].try_into().ok()?);
         p.placed = b[36] == 1;
         Some(p)
+    }
+    fn scale(&self, dpi: u32) -> u32 {
+        ((dpi * [80, 88, 96][self.panel_size] + 48) / 96).max(1)
+    }
+    fn tr(&self, en: &'static str, id: &'static str) -> &'static str {
+        if self.indonesian {
+            id
+        } else {
+            en
+        }
     }
     fn count(&self) -> usize {
         COUNTS[self.v[12]]
@@ -169,10 +187,10 @@ mod pref_tests {
 
 fn menu_items(page: usize) -> &'static [usize] {
     match page {
-        0 => &[5, 0, 1, 2, 3, 4, 30],
-        1 => &[6, 7, 8, 9, 10, 11],
+        0 => &[5, 0, 1, 2, 3, 4, 31],
+        1 => &[6, 7, 8, 9, 10, 11, 30],
         2 => &[12, 13, 14, 15, 16, 17],
-        3 => &[18, 19, 20, 21, 22, 23],
+        3 => &[32, 18, 19, 20, 21, 22, 23],
         _ => &[24, 25, 26, 27, 28, 29],
     }
 }
@@ -205,4 +223,50 @@ fn winv_settings() {
     }
     assert_eq!(menu_row(0, 495), None);
     assert_eq!(menu_row(0, 136), Some(0));
+}
+
+#[cfg(test)]
+#[test]
+fn migrate_panel_preferences() {
+    let mut p = Prefs::default();
+    p.v[5] = 1;
+    p.x = -400;
+    p.placed = true;
+    let mut old = p.bytes();
+    old.truncate(37);
+    old[..4].copy_from_slice(b"RLY2");
+    assert_eq!(Prefs::parse(&old), Some(p.clone()));
+    assert_eq!(p.tr("English", "Indonesia"), "English");
+    assert_eq!(
+        (px(WIDTH, p.scale(96)), px(HEIGHT, p.scale(96))),
+        (347, 450)
+    );
+    p.indonesian = true;
+    for size in 0..3 {
+        p.panel_size = size;
+        assert_eq!(Prefs::parse(&p.bytes()), Some(p.clone()));
+        for d in [96, 120, 144, 168, 192] {
+            let scale = p.scale(d);
+            assert_eq!((px(WIDTH, scale) * 96 + WIDTH / 2) / WIDTH, scale as i32);
+            for page in 0..5 {
+                let view = View {
+                    settings: true,
+                    page,
+                    ..Default::default()
+                };
+                for (row, &id) in menu_items(page).iter().enumerate() {
+                    if (24..28).contains(&id) {
+                        continue;
+                    }
+                    let hit = Hit::Setting(row);
+                    let Area(x, y, w, h) = hit.area(page);
+                    let map = |n| units(px(n, scale), scale);
+                    assert_eq!(view.hit(map(x + w / 2), map(y + h / 2)), hit);
+                }
+            }
+        }
+    }
+    let mut bad = p.bytes();
+    bad[38] = 3;
+    assert!(Prefs::parse(&bad).is_none());
 }

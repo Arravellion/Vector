@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.6.0
+
+### Compact panel and language
+
+- Start in Compact mode (347 × 450 at 100% scaling). Select Medium or Large in **F2 → Display → Panel size**.
+- Use English by default or switch to Indonesian under **F2 → General → Language**. Existing preferences and the Win + V setting carry over.
+- Move the link to Windows clipboard settings to Privacy.
+
+### Controls and performance
+
+- Release the Settings highlight after a click. Keyboard navigation keeps its own focus marker.
+- Press **Ctrl + 1** through **Ctrl + 6** to use a visible item. Turn Auto-paste off for copy only.
+- Avoid per-label heap allocations for UTF-16 drawing and sample process memory only when requested.
+
 ## 0.5.0
 
 ### Setup for Windows x64

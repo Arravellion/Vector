@@ -58,6 +58,7 @@ impl App {
         match m {
             WM_MOUSELEAVE => {
                 self.pointer.tracking = false;
+                self.pointer.clicked_at = None;
                 self.hover(w, Hit::None);
                 return;
             }
@@ -74,6 +75,15 @@ impl App {
         let dpi = client_scale(w);
         let x = units(l as i16 as i32, dpi);
         let y = units((l >> 16) as i16 as i32, dpi);
+        if m == WM_MOUSEMOVE {
+            let was_keyboard = self.pointer.keyboard;
+            if !self.pointer.moved(x, y) {
+                return;
+            }
+            if was_keyboard && self.settings_open {
+                self.redraw_hit(w, Hit::Setting(self.cursor));
+            }
+        }
         let h = self.viewport().hit(x, y);
         if m == WM_MOUSEMOVE && !self.pointer.tracking {
             let mut t = TRACKMOUSEEVENT {
@@ -133,6 +143,9 @@ impl App {
             Hit::Clear => self.act(w, 4),
             Hit::Tab(i) => {
                 self.page = i;
+                if i == 4 {
+                    self.ram = memory();
+                }
                 self.cursor = if i == 4 { 4 } else { 0 };
                 self.ask = None;
                 self.status = "";
@@ -154,11 +167,7 @@ impl App {
             }
             _ => {}
         }
-        self.pointer.hot = if IsWindowVisible(w) != 0 {
-            self.viewport().hit(x, y)
-        } else {
-            Hit::None
-        };
+        self.pointer.after_click(x, y);
         InvalidateRect(w, nil(), 0);
     }
 }

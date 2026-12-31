@@ -13,11 +13,11 @@
 
 ## 01 // Quick start
 
-1. Exit any running copy using **F2 → Tentang → Keluar dari Relay**. Only pinned items survive exit.
+1. Exit any running copy using **F2 → About → Quit Relay**. Only pinned items survive exit.
 2. Open the [latest stable release](https://github.com/VFadhila97/Relay/releases/latest). Download **Relay-Setup-…-x64.exe** and **SHA256SUMS.txt**. Verify the file, then run setup. Relay installs in `%LOCALAPPDATA%\Programs\Relay`. Launch it from Start and delete the downloaded installer. For portable use, extract the win64 ZIP to a permanent folder and keep it there.
 3. Copy text or an image. Switch to the destination app and open Relay with **Ctrl + Alt + V**.
 
-Relay runs in the background without a tray icon. Launch **Relay.exe** again to reopen the panel. To quit, choose **F2 → Tentang → Keluar dari Relay**.
+Relay runs in the background without a tray icon. Launch **Relay.exe** again to reopen the panel. To quit, choose **F2 → About → Quit Relay**.
 
 <details>
 <summary>Verify your download in PowerShell</summary>
@@ -44,14 +44,15 @@ Write-Output 'SHA-256 verified'
 | --- | --- |
 | **Ctrl + Alt + V** | Toggle the clipboard panel |
 | **↑ / ↓** · **Enter** | Select an item and paste it |
+| **Ctrl + 1–6** | Use a visible row, counting from the top of the panel |
 | **Ctrl + C** | Copy the selected item without pasting |
 | **Ctrl + P** · **Tab** | Toggle a pin or switch between history and pinned items |
 | **Ctrl + L** · **Esc** | Clear the search or dismiss the panel |
 | **F2** | Open settings |
 
-**Prefer Win + V?** Enable **F2 → Umum → Ganti Win + V**. Turn it off or quit Relay to restore the Windows shortcut. Windows clipboard history and sync remain independent.
+**Prefer Win + V?** Enable **F2 → General → Replace Win + V**. Turn it off or quit Relay to restore the Windows shortcut. Windows clipboard history and sync remain independent.
 
-Drag the header to save a position. Under **Tampilan**, choose the last position, the mouse pointer, or the center of the screen.
+Drag the header to save a position. **F2 → Display → Panel size** cycles through Compact (default), Medium and Large. **F2 → General → Language** switches between English and Bahasa Indonesia immediately.
 
 ## 03 // Local storage
 

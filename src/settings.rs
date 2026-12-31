@@ -146,6 +146,7 @@ impl App {
             p
         };
         let (r, d) = work_area(anchor);
+        let d = self.p.scale(d);
         let size = (px(WIDTH, d), px(HEIGHT, d));
         let area = (r.left, r.top, r.right, r.bottom);
         let (x, y) = if let Some((point, top)) = caret {
@@ -170,7 +171,9 @@ impl App {
     }
     fn store(&mut self) {
         if persist(&self.p).is_none() {
-            self.status = "Pengaturan gagal disimpan"
+            self.status = self
+                .p
+                .tr("Could not save settings", "Settings gagal disimpan")
         }
     }
     unsafe fn expiry(&mut self, w: HWND) {
@@ -196,6 +199,9 @@ impl App {
     }
     fn settings(&mut self, on: bool) {
         self.settings_open = on;
+        if on && self.page == 4 {
+            self.ram = unsafe { memory() };
+        }
         self.status = "";
         self.confirm = false;
         self.ask = None;
@@ -209,16 +215,57 @@ impl App {
         self.status = "";
         if matches!(i, 10 | 11 | 16 | 17) && self.ask != Some(i) {
             self.ask = Some(i);
-            self.status = "Klik lagi untuk konfirmasi · Esc batal";
+            self.status = self.p.tr(
+                "Click again to confirm · Esc cancels",
+                "Klik lagi untuk konfirmasi · Esc batal",
+            );
             return;
         }
         let confirmed = self.ask.take() == Some(i);
+        if matches!(i, 31 | 32) {
+            let mut next = self.p.clone();
+            if i == 31 {
+                next.indonesian = !next.indonesian;
+            } else {
+                next.panel_size = (next.panel_size + 1) % 3;
+            }
+            if persist(&next).is_none() {
+                self.status = self
+                    .p
+                    .tr("Could not save settings", "Settings gagal disimpan");
+                return;
+            }
+            self.p = next;
+            if i == 32 {
+                let mut r = zeroed();
+                GetWindowRect(w, &mut r);
+                let (area, d) = work_area(POINT {
+                    x: r.left,
+                    y: r.top,
+                });
+                let d = self.p.scale(d);
+                let (width, height) = (px(WIDTH, d), px(HEIGHT, d));
+                SetWindowPos(
+                    w,
+                    nil(),
+                    r.left.min(area.right - width).max(area.left),
+                    r.top.min(area.bottom - height).max(area.top),
+                    width,
+                    height,
+                    SWP_NOACTIVATE | SWP_NOZORDER,
+                );
+                release_surface();
+            }
+            return;
+        }
         if i < 24 && OPTIONS[i] > 1 {
             let old = self.p.v[i];
             let mut n = (old + 1) % OPTIONS[i];
             if i == 5 {
                 if !shortcut::apply(w, n == 1) {
-                    self.status = "Win + V gagal diubah · Pengaturan tetap";
+                    self.status = self
+                        .p
+                        .tr("Could not change Win + V", "Win + V gagal diubah");
                     return;
                 }
                 self.p.v[5] = n;
@@ -226,12 +273,16 @@ impl App {
                     if shortcut::apply(w, old == 1) {
                         self.p.v[5] = old;
                     }
-                    self.status = "Gagal menyimpan · Periksa status Win + V";
+                    self.status = self.p.tr(
+                        "Save failed · Check Win + V",
+                        "Gagal menyimpan · Cek Win + V",
+                    );
                 } else {
                     self.status = if n == 1 {
-                        "Win + V membuka Relay"
+                        self.p.tr("Win + V opens Relay", "Win + V membuka Relay")
                     } else {
-                        "Win + V kembali ke Windows"
+                        self.p
+                            .tr("Windows handles Win + V", "Win + V kembali ke Windows")
                     }
                 }
                 return;
@@ -243,12 +294,16 @@ impl App {
                 }
                 if n == old {
                     hotkey(w, old);
-                    self.status = "Pintasan lain sedang digunakan";
+                    self.status = self
+                        .p
+                        .tr("Other shortcuts are in use", "Shortcut lain sudah dipakai");
                     return;
                 }
             }
             if i == 2 && startup(n != 0).is_none() {
-                self.status = "Gagal memperbarui startup";
+                self.status = self
+                    .p
+                    .tr("Could not update startup", "Startup gagal diubah");
                 return;
             }
             if matches!(i, 12 | 13) {
@@ -264,7 +319,10 @@ impl App {
                     n = (n + 1) % OPTIONS[i]
                 }
                 if n == old {
-                    self.status = "Lepas sematan untuk menurunkan batas";
+                    self.status = self.p.tr(
+                        "Unpin items to lower the limit",
+                        "Lepas pin untuk menurunkan batas",
+                    );
                     return;
                 }
             }
@@ -282,7 +340,10 @@ impl App {
                 }
             {
                 self.ask = Some(i);
-                self.status = "Item lama akan dihapus · Klik lagi atau Esc batal";
+                self.status = self.p.tr(
+                    "Delete older clips? Click again or Esc",
+                    "Hapus item lama? Klik lagi atau Esc",
+                );
                 return;
             }
             self.p.v[i] = n;
@@ -298,6 +359,7 @@ impl App {
                     self.h.fit(&self.p);
                     self.search.valid = false
                 }
+                21 if n == 1 => self.ram = memory(),
                 18 | 20 => self.place(w),
                 _ => {}
             }
@@ -314,7 +376,10 @@ impl App {
                 if !f.exists()
                     && fs::write(
                         &f,
-                        "# Satu nama aplikasi per baris, contoh: notepad.exe\r\n",
+                        self.p.tr(
+                            "# One app per line, e.g. notepad.exe\r\n",
+                            "# Satu nama aplikasi per baris, contoh: notepad.exe\r\n",
+                        ),
                     )
                     .is_err()
                 {
@@ -356,41 +421,50 @@ impl App {
         };
         self.search.valid = false;
         self.status = if ok {
-            "Selesai"
+            self.p.tr("Done", "Selesai")
         } else {
-            "Gagal · Periksa berkas dan batas data"
+            self.p.tr(
+                "Failed · Check file and limits",
+                "Gagal · Cek file dan batas data",
+            )
         };
         self.expiry(w)
     }
     unsafe fn settings_input(&mut self, w: HWND, m: u32, k: usize, l: isize) {
         match m {
-            WM_KEYDOWN => match k as u16 {
-                VK_ESCAPE if self.ask.is_some() => {
-                    self.ask = None;
-                    self.status = ""
+            WM_KEYDOWN => {
+                self.pointer.keyboard = true;
+                match k as u16 {
+                    VK_ESCAPE if self.ask.is_some() => {
+                        self.ask = None;
+                        self.status = ""
+                    }
+                    VK_ESCAPE => self.settings(false),
+                    VK_TAB | VK_RIGHT | VK_LEFT => {
+                        self.page = (self.page + if k == VK_LEFT as usize { 4 } else { 1 }) % 5;
+                        if self.page == 4 {
+                            self.ram = memory();
+                        }
+                        self.cursor = if self.page == 4 { 4 } else { 0 };
+                        self.ask = None;
+                        self.status = ""
+                    }
+                    VK_UP | VK_DOWN => {
+                        let start = if self.page == 4 { 4 } else { 0 };
+                        let len = menu_items(self.page).len() - start;
+                        self.cursor = start
+                            + (self.cursor.saturating_sub(start)
+                                + if k == VK_UP as usize { len - 1 } else { 1 })
+                                % len;
+                        self.ask = None;
+                        self.status = ""
+                    }
+                    VK_RETURN | VK_SPACE if l & (1 << 30) == 0 => {
+                        self.change(w, menu_items(self.page)[self.cursor])
+                    }
+                    _ => return,
                 }
-                VK_ESCAPE => self.settings(false),
-                VK_TAB | VK_RIGHT | VK_LEFT => {
-                    self.page = (self.page + if k == VK_LEFT as usize { 4 } else { 1 }) % 5;
-                    self.cursor = if self.page == 4 { 4 } else { 0 };
-                    self.ask = None;
-                    self.status = ""
-                }
-                VK_UP | VK_DOWN => {
-                    let start = if self.page == 4 { 4 } else { 0 };
-                    let len = menu_items(self.page).len() - start;
-                    self.cursor = start
-                        + (self.cursor.saturating_sub(start)
-                            + if k == VK_UP as usize { len - 1 } else { 1 })
-                            % len;
-                    self.ask = None;
-                    self.status = ""
-                }
-                VK_RETURN | VK_SPACE if l & (1 << 30) == 0 => {
-                    self.change(w, menu_items(self.page)[self.cursor])
-                }
-                _ => return,
-            },
+            }
             _ => return,
         }
         InvalidateRect(w, nil(), 0);

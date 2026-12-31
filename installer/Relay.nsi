@@ -26,7 +26,7 @@ ManifestDPIAware true
 !macro CheckRelay
   FindWindow $0 "RelayClip.Panel.v1"
   ${If} $0 != 0
-    MessageBox MB_OK|MB_ICONEXCLAMATION "Close Relay first (F2 > Tentang > Keluar dari Relay). Only pinned items survive exit." /SD IDOK
+    MessageBox MB_OK|MB_ICONEXCLAMATION "Close Relay first (F2 > About > Quit Relay / Tentang > Keluar dari Relay). Only pinned items survive exit." /SD IDOK
     SetErrorLevel 2
     Abort
   ${EndIf}

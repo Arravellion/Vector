@@ -101,7 +101,7 @@ unsafe fn paint(w: HWND) {
 unsafe fn font(dc: HDC, size: i32, dpi: u32) -> HFONT {
     let create = |family| {
         CreateFontW(
-            -px(size, dpi),
+            -px(size, dpi).max(11),
             0,
             0,
             0,

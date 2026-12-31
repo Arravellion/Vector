@@ -122,8 +122,23 @@ struct Pointer {
     hot: Hit,
     pressed: Hit,
     tracking: bool,
+    keyboard: bool,
+    clicked_at: Option<(i32, i32)>,
 }
 impl Pointer {
+    fn after_click(&mut self, x: i32, y: i32) {
+        self.keyboard = false;
+        self.hot = Hit::None;
+        self.clicked_at = Some((x, y));
+    }
+    fn moved(&mut self, x: i32, y: i32) -> bool {
+        if self.clicked_at == Some((x, y)) {
+            return false;
+        }
+        self.clicked_at = None;
+        self.keyboard = false;
+        true
+    }
     fn release(&mut self, hit: Hit) -> Hit {
         let start = std::mem::take(&mut self.pressed);
         if start == hit && hit.clickable() {
@@ -211,4 +226,19 @@ mod target_tests {
             }
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn click_clears_focus_until_real_movement() {
+    let mut p = Pointer {
+        keyboard: true,
+        hot: Hit::Setting(2),
+        ..Default::default()
+    };
+    p.after_click(120, 180);
+    assert!(!p.keyboard);
+    assert_eq!(p.hot, Hit::None);
+    assert!(!p.moved(120, 180));
+    assert!(p.moved(121, 180));
 }

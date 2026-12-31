@@ -6,105 +6,179 @@ const YELLOW: u32 = 0xffd633;
 const EDGE: u32 = 0x323539;
 const ACTIVE: u32 = 0x24292f;
 fn rows(a: &App, i: usize) -> (&'static str, &'static str, String) {
+    let tr = |en, id| a.p.tr(en, id);
     let v = &a.p.v;
-    let on = |b: bool| if b { "Aktif" } else { "Nonaktif" }.to_string();
+    let on = |b: bool| {
+        if b {
+            tr("On", "Aktif")
+        } else {
+            tr("Off", "Nonaktif")
+        }
+        .to_string()
+    };
     match i {
+        31 => (
+            tr("Language", "Bahasa"),
+            tr("Switch instantly", "Langsung berubah"),
+            if a.p.indonesian {
+                "Indonesia"
+            } else {
+                "English"
+            }
+            .into(),
+        ),
+        32 => (
+            tr("Panel size", "Ukuran panel"),
+            tr("Click to change size", "Klik untuk ganti ukuran"),
+            [
+                tr("Compact", "Ringkas"),
+                tr("Medium", "Sedang"),
+                tr("Large", "Besar"),
+            ][a.p.panel_size]
+                .into(),
+        ),
         0 => (
-            "Shortcut global",
-            "Pilih kombinasi yang tersedia",
+            tr("Global shortcut", "Shortcut global"),
+            tr("Cycle available shortcuts", "Pilih shortcut yang tersedia"),
             SHORTCUTS[v[0]].into(),
         ),
         1 => (
             "Auto-paste",
-            "Jika nonaktif, item hanya disalin",
+            tr("Copy only when off", "Saat off, hanya copy"),
             on(v[1] == 0),
         ),
         2 => (
-            "Mulai bersama Windows",
-            "Aktif di latar saat login",
+            tr("Start with Windows", "Jalankan saat login"),
+            tr("Run in the background", "Aktif di background"),
             on(v[2] == 1),
         ),
         3 => (
-            "Suara notifikasi",
-            "Saat salinan baru direkam",
+            tr("Notification sound", "Suara saat copy"),
+            tr("Play on new clips", "Saat item baru masuk"),
             on(v[3] == 1),
         ),
-        4 => ("Jeda riwayat Relay", "Abaikan salinan baru", on(a.paused)),
-        5 => ("Ganti Win + V", "Gunakan panel Relay", on(v[5] == 1)),
+        4 => (
+            tr("Pause history", "Jeda riwayat"),
+            tr("Ignore new clips", "Abaikan salinan baru"),
+            on(a.paused),
+        ),
+        5 => (
+            tr("Replace Win + V", "Ganti Win + V"),
+            tr("Open Relay instead of Windows", "Buka Relay saat Win + V"),
+            on(v[5] == 1),
+        ),
         30 => (
-            "Clipboard Windows",
-            "Kelola riwayat dan sinkronisasi",
-            "Buka  ↗".into(),
+            tr("Windows clipboard", "Clipboard Windows"),
+            tr("Manage history and sync", "Atur riwayat dan sinkronisasi"),
+            tr("Open  ↗", "Buka  ↗").into(),
         ),
         6 => (
-            "Samarkan teks sensitif",
-            "Samarkan kode dan token",
+            tr("Mask sensitive text", "Samarkan teks sensitif"),
+            tr("Hide codes and tokens", "Sembunyikan kode dan token"),
             on(v[6] == 0),
         ),
-        7 => ("Rekam teks", "Termasuk tautan dan kode", on(v[7] == 0)),
-        8 => ("Rekam gambar", "Bitmap 24 dan 32 bit", on(v[8] == 0)),
+        7 => (
+            tr("Capture text", "Simpan teks"),
+            tr("Include links and code", "Termasuk link dan kode"),
+            on(v[7] == 0),
+        ),
+        8 => (
+            tr("Capture images", "Simpan gambar"),
+            tr("24-bit and 32-bit bitmaps", "Bitmap 24 dan 32 bit"),
+            on(v[8] == 0),
+        ),
         9 => (
-            "Abaikan aplikasi",
-            "Satu nama .exe per baris",
+            tr("Excluded apps", "Abaikan aplikasi"),
+            tr("One .exe name per line", "Satu nama .exe per baris"),
             "Edit  ↗".into(),
         ),
         10 => (
-            "Bersihkan riwayat",
-            "Pertahankan semua sematan",
-            "Bersihkan".into(),
+            tr("Clear history", "Bersihkan riwayat"),
+            tr("Keep pinned items", "Item yang di-pin tetap ada"),
+            tr("Clear", "Bersihkan").into(),
         ),
-        11 => ("Hapus semua item", "Sematan ikut dihapus", "Hapus".into()),
+        11 => (
+            tr("Delete all items", "Hapus semua item"),
+            tr("Includes pinned items", "Termasuk item yang di-pin"),
+            tr("Delete", "Hapus").into(),
+        ),
         12 => (
-            "Jumlah item",
-            "Item lama tanpa pin dihapus dulu",
-            format!("{} item", a.p.count()),
+            tr("History limit", "Batas item"),
+            tr(
+                "Drop oldest unpinned clips first",
+                "Hapus item lama tanpa pin dulu",
+            ),
+            format!("{} {}", a.p.count(), tr("items", "item")),
         ),
         13 => (
-            "Batas data riwayat",
-            "Termasuk data sematan",
+            tr("History storage", "Batas ukuran riwayat"),
+            tr("Includes pinned clips", "Termasuk item yang di-pin"),
             format!("{} MiB", a.p.limit() / MB),
         ),
         14 => (
-            "Batas per salinan",
-            "Maksimal sesuai batas total",
-            format!("{} MiB", SINGLE[v[14]]),
+            tr("Per-clip limit", "Batas per item"),
+            tr("Capped by history storage", "Mengikuti batas riwayat"),
+            format!("{} MiB", a.p.single() / MB),
         ),
         15 => (
-            "Hapus otomatis",
-            "Hanya item tanpa pin",
-            ["Tidak pernah", "15 menit", "1 jam", "12 jam"][v[15]].into(),
+            tr("Auto-delete", "Hapus otomatis"),
+            tr("Unpinned clips only", "Hanya item tanpa pin"),
+            [
+                tr("Never", "Tidak pernah"),
+                tr("15 min", "15 menit"),
+                tr("1 hour", "1 jam"),
+                tr("12 hours", "12 jam"),
+            ][v[15]]
+                .into(),
         ),
         16 => (
-            "Backup sematan",
-            "Timpa pins.backup di folder data",
-            "Simpan".into(),
+            tr("Back up pins", "Backup item yang di-pin"),
+            tr("Overwrite pins.backup", "Timpa file pins.backup"),
+            tr("Save", "Simpan").into(),
         ),
         17 => (
-            "Pulihkan backup",
-            "Ganti semua item dengan isi backup",
-            "Pulihkan".into(),
+            tr("Restore pins", "Restore backup"),
+            tr(
+                "Replace all clips with backup",
+                "Ganti semua item dari backup",
+            ),
+            tr("Restore", "Pulihkan").into(),
         ),
         18 => (
-            "Posisi panel",
-            "Seret judul untuk simpan posisi",
-            ["Terakhir", "Dekat kursor", "Tengah layar", "Dekat teks"][v[18]].into(),
+            tr("Panel position", "Posisi panel"),
+            tr("Drag the header to reposition", "Geser header untuk pindah"),
+            [
+                tr("Last position", "Terakhir"),
+                tr("Near pointer", "Dekat kursor"),
+                tr("Centered", "Tengah layar"),
+                tr("Near caret", "Dekat teks"),
+            ][v[18]]
+                .into(),
         ),
         19 => (
-            "Tutup saat pindah fokus",
-            "Berlaku pada panel riwayat",
+            tr("Hide on focus loss", "Tutup saat pindah aplikasi"),
+            tr("History panel only", "Hanya untuk panel riwayat"),
             on(v[19] == 0),
         ),
-        20 => ("Always on top", "Di depan aplikasi lain", on(v[20] == 0)),
-        21 => ("Indikator RAM", "Sampel saat membuka panel", on(v[21] == 1)),
+        20 => (
+            "Always on top",
+            tr("Keep above other windows", "Tetap di atas aplikasi lain"),
+            on(v[20] == 0),
+        ),
+        21 => (
+            tr("RAM indicator", "Indikator RAM"),
+            tr("Sample when panel opens", "Diukur saat panel dibuka"),
+            on(v[21] == 1),
+        ),
         22 => (
-            "Pratinjau gambar",
-            "Tampilkan miniatur di riwayat",
+            tr("Image previews", "Preview gambar"),
+            tr("Show thumbnails in history", "Tampilkan thumbnail"),
             on(v[22] == 0),
         ),
         23 => (
-            "Atur ulang posisi",
-            "Pindahkan ke tengah layar aktif",
-            "Tengahkan".into(),
+            tr("Reset position", "Reset posisi"),
+            tr("Center on current display", "Pindah ke tengah layar"),
+            tr("Center", "Tengahkan").into(),
         ),
         24 => (
             "Relay",
@@ -112,36 +186,40 @@ fn rows(a: &App, i: usize) -> (&'static str, &'static str, String) {
             concat!("v", env!("CARGO_PKG_VERSION")).into(),
         ),
         25 => (
-            "Sematan lokal",
-            "Enkripsi terikat akun Windows",
+            tr("Local pins", "Pin lokal"),
+            tr(
+                "Encrypted for this Windows user",
+                "Enkripsi sesuai akun Windows",
+            ),
             "DPAPI".into(),
         ),
         26 => (
-            "Data clipboard",
-            "Ukuran mentah dalam riwayat",
+            tr("Clipboard data", "Data clipboard"),
+            tr("Raw history size", "Ukuran data riwayat"),
             format!(
                 "{:.2} MiB",
                 a.h.0.iter().map(|c| c.data.len()).sum::<usize>() as f64 / MB as f64
             ),
         ),
         27 => (
-            "Memori proses",
-            "RAM saat panel dibuka",
+            tr("Process memory", "Pemakaian RAM"),
+            tr("Sampled on opening About", "Diukur saat buka Tentang"),
             format!("{:.1} MiB", a.ram as f64 / 1024.),
         ),
         28 => (
-            "Folder data",
-            "Sematan, preferensi dan cadangan",
-            "Buka  ↗".into(),
+            tr("Data folder", "Folder data"),
+            tr("Pins, settings and backups", "Pin, settings, dan backup"),
+            tr("Open  ↗", "Buka  ↗").into(),
         ),
         _ => (
-            "Keluar dari Relay",
-            "Hapus riwayat sementara",
-            "Keluar".into(),
+            tr("Quit Relay", "Keluar dari Relay"),
+            tr("Clear temporary history", "Hapus riwayat sementara"),
+            tr("Quit", "Keluar").into(),
         ),
     }
 }
 fn layout(g: &Canvas, a: &App) {
+    let tr = |en, id| a.p.tr(en, id);
     let hot = a.pointer.hot;
     let fill = |h: Hit, c: u32| g.rounded(h.area(a.page), 5, c);
     let button = |h: Hit, size: i32, text: &str, normal: u32| {
@@ -174,7 +252,7 @@ fn layout(g: &Canvas, a: &App) {
         if a.settings_open {
             g.rect(125, 18, 1, 16, EDGE);
             g.center(Area(132, 1, 70, 50), 14, SUB, "Settings");
-            button(Hit::Back, 14, "‹  Kembali", WHITE);
+            button(Hit::Back, 14, tr("‹  Back", "‹  Kembali"), WHITE);
         } else {
             button(
                 Hit::Pause,
@@ -198,9 +276,15 @@ fn layout(g: &Canvas, a: &App) {
         return;
     }
     if a.settings_open {
-        for (i, name) in ["Umum", "Privasi", "Data", "Tampilan", "Tentang"]
-            .iter()
-            .enumerate()
+        for (i, name) in [
+            tr("General", "Umum"),
+            tr("Privacy", "Privasi"),
+            "Data",
+            tr("Display", "Tampilan"),
+            tr("About", "Tentang"),
+        ]
+        .iter()
+        .enumerate()
         {
             let h = Hit::Tab(i);
             if i == a.page {
@@ -217,11 +301,20 @@ fn layout(g: &Canvas, a: &App) {
             12,
             SUB,
             [
-                "01   /   SHORTCUT DAN STARTUP",
-                "02   /   KEAMANAN DAN PRIVASI",
-                "03   /   RIWAYAT DAN CADANGAN",
-                "04   /   TAMPILAN DAN POSISI",
-                "05   /   INFORMASI APLIKASI",
+                tr(
+                    "01   /   SHORTCUTS AND STARTUP",
+                    "01   /   SHORTCUT DAN STARTUP",
+                ),
+                tr(
+                    "02   /   PRIVACY AND CAPTURE",
+                    "02   /   PRIVASI DAN CLIPBOARD",
+                ),
+                tr("03   /   HISTORY AND BACKUP", "03   /   RIWAYAT DAN BACKUP"),
+                tr(
+                    "04   /   DISPLAY AND POSITION",
+                    "04   /   TAMPILAN DAN POSISI",
+                ),
+                tr("05   /   APP INFO", "05   /   INFO APLIKASI"),
             ][a.page],
         );
         let height = menu_height(a.page);
@@ -232,7 +325,7 @@ fn layout(g: &Canvas, a: &App) {
             }
             let mid = y + (height - 60) / 2;
             let (title, desc, val) = rows(a, i);
-            let on = j == a.cursor;
+            let on = a.pointer.keyboard && j == a.cursor;
             let hovered = hot == Hit::Setting(j);
             let passive = (24..28).contains(&i);
             if hovered || on {
@@ -255,8 +348,12 @@ fn layout(g: &Canvas, a: &App) {
             g.text(22, mid + 6, 232, 15, WHITE, title);
             g.text(22, mid + 30, 230, 13, SUB, desc);
             let warning = matches!(i, 11 | 17 | 29) || a.ask == Some(i);
-            let value = if a.ask == Some(i) { "Konfirmasi" } else { &val };
-            let col = if passive || value == "Nonaktif" {
+            let value = if a.ask == Some(i) {
+                tr("Confirm", "Konfirmasi")
+            } else {
+                &val
+            };
+            let col = if passive || value == tr("Off", "Nonaktif") {
                 SUB
             } else if warning {
                 0xff997d
@@ -279,7 +376,14 @@ fn layout(g: &Canvas, a: &App) {
         g.rounded(Area(16, 62, 384, 36), 6, ACTIVE);
         g.text(29, 68, 19, 16, YELLOW, ">");
         if a.query.is_empty() {
-            g.text(50, 69, 285, 15, SUB, "Ketik untuk mencari…");
+            g.text(
+                50,
+                69,
+                285,
+                15,
+                SUB,
+                tr("Type to search…", "Ketik untuk mencari…"),
+            );
             g.text(
                 331,
                 72,
@@ -300,7 +404,7 @@ fn layout(g: &Canvas, a: &App) {
             button(Hit::ResetQuery, 18, "×", SUB)
         }
         for (h, t, on) in [
-            (Hit::History, "Riwayat", !a.only),
+            (Hit::History, tr("History", "Riwayat"), !a.only),
             (Hit::Pinned, "Pinned", a.only),
         ] {
             button(h, 14, t, if on { WHITE } else { SUB });
@@ -314,9 +418,9 @@ fn layout(g: &Canvas, a: &App) {
                 Hit::Clear,
                 13,
                 if a.confirm {
-                    "Yakin hapus?"
+                    tr("Confirm clear?", "Yakin hapus?")
                 } else {
-                    "Hapus riwayat"
+                    tr("Clear history", "Hapus riwayat")
                 },
                 if a.confirm { 0xffaa88 } else { SUB },
             )
@@ -325,13 +429,31 @@ fn layout(g: &Canvas, a: &App) {
             let list = a.list();
             if list.is_empty() {
                 let (title, detail) = if !a.query.is_empty() {
-                    ("Tidak ada hasil", "Ctrl + L untuk menghapus pencarian")
+                    (
+                        tr("No matches", "Tidak ada hasil"),
+                        tr("Ctrl + L to clear search", "Ctrl + L untuk reset pencarian"),
+                    )
                 } else if a.only {
-                    ("Belum ada sematan", "Pilih item lalu tekan Ctrl + P")
+                    (
+                        tr("No pinned items", "Belum ada item yang di-pin"),
+                        tr(
+                            "Select a clip and press Ctrl + P",
+                            "Pilih item lalu tekan Ctrl + P",
+                        ),
+                    )
                 } else if a.paused {
-                    ("Riwayat dijeda", "Klik Resume untuk merekam kembali")
+                    (
+                        tr("History paused", "Riwayat dijeda"),
+                        tr("Select Resume to capture clips", "Klik Resume untuk lanjut"),
+                    )
                 } else {
-                    ("Riwayat kosong", "Salin teks atau gambar dengan Ctrl + C")
+                    (
+                        tr("No clips yet", "Riwayat kosong"),
+                        tr(
+                            "Copy text or an image with Ctrl + C",
+                            "Copy teks atau gambar dengan Ctrl + C",
+                        ),
+                    )
                 };
                 g.center(Area(16, 259, 384, 30), 21, WHITE, title);
                 g.center(Area(16, 294, 384, 24), 15, SUB, detail)
@@ -373,7 +495,7 @@ fn layout(g: &Canvas, a: &App) {
                     54
                 };
                 let kind = if hide {
-                    "SENSITIF"
+                    tr("SENSITIVE", "SENSITIF")
                 } else if c.format == 8 {
                     "IMAGE"
                 } else if c.label.starts_with("https://") || c.label.starts_with("http://") {
@@ -422,32 +544,44 @@ fn layout(g: &Canvas, a: &App) {
     }
     g.rect(0, 498, WIDTH, HEIGHT - 498, INK);
     let info = if a.job.is_some() {
-        "Menyimpan…"
+        tr("Saving…", "Menyimpan…")
     } else if !a.status.is_empty() {
         a.status
     } else {
         match hot {
-            Hit::Close => "Esc  Sembunyikan panel",
-            Hit::Pause if a.paused => "Lanjutkan riwayat Relay",
-            Hit::Pause => "Abaikan salinan baru di Relay",
-            Hit::Settings => "F2  Buka Settings",
-            Hit::Delete(_) => "Delete  Hapus item ini",
+            Hit::Close => tr("Esc  Hide panel", "Esc  Sembunyikan panel"),
+            Hit::Pause if a.paused => tr("Resume history", "Lanjutkan riwayat"),
+            Hit::Pause => tr("Pause clipboard capture", "Jeda riwayat"),
+            Hit::Settings => tr("F2  Open Settings", "F2  Buka Settings"),
+            Hit::Delete(_) => tr("Delete  Remove this clip", "Delete  Hapus item ini"),
             Hit::Pin(j) => {
                 if a.list().get(a.top + j).is_some_and(|&i| a.h.0[i].pin) {
-                    "Ctrl+P  Lepas sematan"
+                    tr("Ctrl+P  Unpin", "Ctrl+P  Lepas pin")
                 } else {
-                    "Ctrl+P  Simpan setelah Relay ditutup"
+                    tr("Ctrl+P  Keep after quitting Relay", "Ctrl+P  Pin item ini")
                 }
             }
-            Hit::Clear => "Hapus semua item tanpa pin",
-            Hit::ResetQuery => "Ctrl+L  Kosongkan pencarian",
-            Hit::History | Hit::Pinned => "Tab  Beralih antara Riwayat dan Pinned",
-            Hit::Setting(_) => "Klik untuk mengubah   ·   Esc  Kembali",
-            _ if a.settings_open => "Tab  Menu    ↑↓  Pilih    Enter  Ubah    Esc  Kembali",
-            _ if a.paused => "PAUSED  //  Salinan baru diabaikan",
-            _ if !a.query.is_empty() => "Ctrl+L  Reset    ↑↓  Pilih    Enter  Gunakan",
-            _ if a.p.v[1] == 0 => "Enter  Paste     Ctrl+P  Pin     F2  Settings",
-            _ => "Enter  Copy      Ctrl+P  Pin     F2  Settings",
+            Hit::Clear => tr("Clear all unpinned clips", "Hapus semua item tanpa pin"),
+            Hit::ResetQuery => tr("Ctrl+L  Clear search", "Ctrl+L  Reset pencarian"),
+            Hit::History | Hit::Pinned => tr("Tab  Switch history and pins", "Tab  Ganti tab"),
+            Hit::Setting(_) => tr(
+                "Click to change   ·   Esc  Back",
+                "Klik untuk ubah   ·   Esc  Kembali",
+            ),
+            _ if a.settings_open => tr(
+                "Tab  Menu   ↑↓  Move   Enter  Change   Esc  Back",
+                "Tab  Menu   ↑↓  Pilih   Enter  Ubah   Esc  Kembali",
+            ),
+            _ if a.paused => tr(
+                "PAUSED  //  Ignoring new clips",
+                "PAUSED  //  Salinan baru diabaikan",
+            ),
+            _ if !a.query.is_empty() => tr(
+                "Ctrl+L  Reset    ↑↓  Move    Enter  Use",
+                "Ctrl+L  Reset    ↑↓  Pilih    Enter  Gunakan",
+            ),
+            _ if a.p.v[1] == 0 => "Enter  Paste   Ctrl+1–6  Quick paste   F2  Settings",
+            _ => "Enter  Copy    Ctrl+1–6  Quick copy    F2  Settings",
         }
     };
     g.text(

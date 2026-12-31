@@ -4,9 +4,13 @@ A local clipboard manager for 64-bit Windows 10 and 11. It uses Rust and Win32/G
 
 ## Installation and updates
 
-Exit the running copy with F2 → Tentang → Keluar dari Relay. Only pinned items survive exit. Run the x64 setup, then open Relay from Start. You can now delete the downloaded installer. Setup installs into `%LOCALAPPDATA%\Programs\Relay` and redirects an existing Relay startup entry. Windows Settings → Apps removes the program while keeping pins and preferences in `%LOCALAPPDATA%\RelayClip`.
+Exit the running copy with F2 → About → Quit Relay. Only pinned items survive exit. Run the x64 setup, then open Relay from Start. You can now delete the downloaded installer. Setup installs into `%LOCALAPPDATA%\Programs\Relay` and redirects an existing Relay startup entry. Windows Settings → Apps removes the program while keeping pins and preferences in `%LOCALAPPDATA%\RelayClip`.
 
 For portable use, extract the ZIP to a permanent folder. Disable startup before moving the portable executable, then re-enable it from its new location.
+
+## Panel size and language
+
+**F2 → Display → Panel size** cycles through Compact (347 × 450), Medium (381 × 495) and Large (416 × 540) at 100% scaling. The panel follows monitor DPI. Choose **F2 → General → Language** to switch between English (default) and Indonesian without restarting. Earlier settings, including Win + V, are read on upgrade.
 
 ## Panel navigation
 
@@ -20,9 +24,9 @@ Test manually at Windows scaling levels of 100%, 125%, and 150%. Move the pointe
 
 1. Open Relay. Press F2 and choose Umum (General) → Ganti Win + V (Replace Win + V). The setting starts as Nonaktif (Off), including after updating from 0.2.0. Click the first row once to turn it on.
 2. Close Settings and the panel with Esc twice. In the destination app, press Win + V. Ctrl + Alt + V and any selected global shortcut continue to work.
-3. Turn the option off or choose F2 → Tentang (About) → Keluar dari Relay (Exit Relay) to restore the Windows Win + V shortcut. A saved, enabled option is applied again while Relay is running. Enable Mulai bersama Windows (Start with Windows) if you want it to start automatically.
+3. Turn the option off or choose F2 → Tentang (About) → Keluar dari Relay (Quit Relay) to restore the Windows Win + V shortcut. A saved, enabled option is applied again while Relay is running. Enable Mulai bersama Windows (Start with Windows) if you want it to start automatically.
 
-Relay does not change Windows history settings, shortcut registry entries, or the Explorer process. Windows Clipboard History may still record copies separately. The Windows Clipboard row opens the Windows settings page. Do not enable another Win + V mapping at the same time.
+Relay does not change Windows history settings, shortcut registry entries, or the Explorer process. Windows Clipboard History may still record copies separately. The Windows Clipboard row in Privacy opens the Windows settings page. Do not enable another Win + V mapping at the same time.
 
 When this option is enabled, a dedicated thread waits for Windows messages without polling. The WH_KEYBOARD_LL hook processes only physical transitions of the V key. It does not record typing. The code ignores synthetic input, skips combinations with Ctrl, Shift, or Alt, and holds repeated input until V is released. Like VaultClip, Relay sends a pair of virtual 0xE8 key events to avoid opening Start. After a message successfully enters Relay's queue, the V key is not passed to Windows, even if sending 0xE8 fails. If the message cannot enter the queue, the shortcut is passed to Windows. Apps with higher privileges or other mapping tools may affect the result.
 
@@ -34,8 +38,8 @@ Drag the RELAY area or the empty space between the logo and Pause. After releasi
 
 Click a row to change an option. Tab or the left and right arrow keys move between categories. ↑ and ↓ select a row, Enter changes an option, and Esc goes back. Settings are saved immediately to %LOCALAPPDATA%\RelayClip\settings.dat.
 
-- Umum (General) — four global shortcut options, automatic paste, background startup through the current Windows account's Run entry, system sounds, Pause, and a link to Windows clipboard settings. Shortcuts that are already in use are skipped when you change the option.
-- Privasi (Privacy) — hide selected previews, choose which formats are recorded, edit exclude.txt (UTF-8, one executable name per line, save it, then restart Relay), or clear regular items or all active items. Filtering depends on identifying the source app. Masking does not prevent recording or pasting.
+- Umum (General) — four global shortcut options, automatic paste, background startup through the current Windows account's Run entry, system sounds, Pause and language. Shortcuts that are already in use are skipped when you change the option.
+- Privasi (Privacy) — open Windows clipboard settings, hide selected previews, choose which formats are recorded, edit exclude.txt (UTF-8, one executable name per line, save it, then reopen the panel), or clear regular items or all active items. Filtering depends on identifying the source app. Masking does not prevent recording or pasting.
 - Data — 10, 20, or 25 items; 4, 8, or 16 MiB; 1, 4, 8, or 16 MiB per copy; and expiration after 15 minutes, 1 hour, 12 hours, or never. The smallest limit applies. Options that would affect pinned items are skipped.
 - Cadangan lokal (Local backup) — save encrypted pins to pins.backup in the data folder. Restore replaces the entire active history. Use the same Windows account on the same computer. Backups remain after Hapus semua item (Clear all items). Delete the backup file too if it is no longer needed.
 - Tampilan (Display) — position, behavior when focus changes, always-on-top, RAM samples, and thumbnails. The focus behavior and always-on-top options can be set separately. Settings remain open when focus changes.
@@ -46,10 +50,11 @@ Click a row to change an option. Tab or the left and right arrow keys move betwe
 1. Extract the ZIP and open Relay.exe. This portable app is unsigned. Close the panel with Esc. Relay continues running without a tray icon. Run Relay.exe again to reopen the panel.
 2. Copy text or an image. In the destination app, press Ctrl+Alt+V. Win+V is also available if enabled. If another app uses the shortcut, run Relay.exe --settings to change it.
 3. Type to search. Select an item with the arrow keys, mouse wheel, Home, or End. Click the row or press Enter to paste. If Relay cannot return focus or the destination app is running as administrator, paste manually with Ctrl+V.
-4. Click Pause to stop recording. To quit, press F2 → Tentang (About) → Keluar dari Relay (Exit Relay) or run Relay.exe --quit. To remove Relay, disable Mulai bersama Windows (Start with Windows), quit Relay, and delete the program folder. Pinned items are stored separately.
+4. Click Pause to stop recording. To quit, press F2 → Tentang (About) → Keluar dari Relay (Quit Relay) or run Relay.exe --quit. To remove Relay, disable Mulai bersama Windows (Start with Windows), quit Relay, and delete the program folder. Pinned items are stored separately.
 
 | Key | Action |
 |---|---|
+| Ctrl+1 through Ctrl+6 | Use the corresponding visible row in the current list. Auto-paste off means copy only. |
 | Ctrl+C | Copy an item without pasting it |
 | Ctrl+P | Pin or unpin an item |
 | Tab | Switch between history and pins |

@@ -278,7 +278,9 @@ impl App {
         self.pointer = Pointer::default();
         self.settings(false);
         self.excluded.refresh();
-        self.ram = memory();
+        if self.p.v[21] == 1 {
+            self.ram = memory();
+        }
         self.expiry(w);
         self.place(w);
         SetForegroundWindow(w);
@@ -308,10 +310,10 @@ impl App {
                             self.pending = 30;
                             SetTimer(w, 2, 20, None);
                         } else {
-                            self.status = "Disalin"
+                            self.status = self.p.tr("Copied", "Disalin")
                         }
                     } else {
-                        self.status = "Clipboard sibuk"
+                        self.status = self.p.tr("Clipboard busy", "Clipboard sibuk")
                     }
                 }
             }
@@ -377,7 +379,9 @@ impl App {
             if self.h.insert_clip(c, &self.p) {
                 changed = true;
             } else {
-                self.status = "Sematan penuh";
+                self.status = self
+                    .p
+                    .tr("Pinned items fill the limit", "Batas pin sudah penuh");
             }
         }
         if changed {
@@ -494,7 +498,7 @@ impl App {
                     || self.own != GetClipboardSequenceNumber()
                     || !send_paste()
                 {
-                    self.status = "Gunakan Ctrl+V"
+                    self.status = self.p.tr("Press Ctrl+V", "Gunakan Ctrl+V")
                 }
                 return;
             }
@@ -518,7 +522,22 @@ impl App {
                     VK_END => self.pos = self.list().len(),
                     VK_ESCAPE => self.act(w, 8),
                     VK_TAB => self.act(w, 7),
-                    VK_F2 => self.settings(true),
+                    VK_F2 => {
+                        self.settings(true);
+                        self.pointer.keyboard = true;
+                    }
+                    0x31..=0x36
+                        if down(VK_CONTROL)
+                            && !down(VK_MENU)
+                            && !down(VK_SHIFT)
+                            && l & (1 << 30) == 0 =>
+                    {
+                        let row = (key - 0x31) as usize;
+                        if row < self.visible_rows {
+                            self.pos = self.top + row;
+                            self.act(w, 1);
+                        }
+                    }
                     VK_RETURN => self.act(w, 1),
                     VK_DELETE => self.act(w, 5),
                     80 if down(VK_CONTROL) => self.act(w, 3),
@@ -604,11 +623,16 @@ impl Canvas {
             SetTextColor(self.0, color(c));
             SetBkMode(self.0, TRANSPARENT as _);
             let mut r = self.physical(x, y, width, height);
-            let mut t = wide(s);
+            let mut t = [0u16; 256];
+            let mut len = 0;
+            for unit in s.encode_utf16().take(t.len() - 1) {
+                t[len] = unit;
+                len += 1;
+            }
             DrawTextW(
                 self.0,
                 t.as_mut_ptr(),
-                -1,
+                len as i32,
                 &mut r,
                 DT_NOPREFIX | DT_SINGLELINE | DT_END_ELLIPSIS | align,
             );
@@ -685,6 +709,10 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
                 x: r.left,
                 y: r.top,
             });
+            let Some(d) = STATE.with(|s| s.try_borrow().ok().map(|a| a.p.scale(d))) else {
+                // place() is already applying the size for the destination monitor.
+                return 0;
+            };
             let (width, height) = (px(WIDTH, d), px(HEIGHT, d));
             SetWindowPos(
                 w,
@@ -718,7 +746,9 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
             STATE.with(|s| {
                 if let Ok(mut a) = s.try_borrow_mut() {
                     a.excluded.refresh();
-                    a.ram = memory();
+                    if a.p.v[21] == 1 || (a.settings_open && a.page == 4) {
+                        a.ram = memory();
+                    }
                 }
             });
         }
@@ -726,9 +756,13 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
             release_surface();
             shortcut::apply(w, false);
             STATE.with(|s| {
-                if let Some(job) = s.borrow_mut().job.take() {
+                let mut a = s.borrow_mut();
+                if let Some(job) = a.job.take() {
                     if !matches!(job.join(), Ok(Some(_))) {
-                        alert("Gagal menyimpan perubahan terakhir.")
+                        alert(a.p.tr(
+                            "Could not save the last change.",
+                            "Gagal menyimpan perubahan terakhir.",
+                        ))
                     }
                 }
             });
@@ -787,22 +821,6 @@ pub unsafe fn run() {
     }
     // Close the race between two launches before the first window exists.
     use std::os::windows::io::{FromRawHandle, OwnedHandle};
-    let handle = CreateMutexW(nil(), 0, w!("Local\\RelayClip.Singleton.v3"));
-    if handle.is_null() {
-        alert("Relay tidak dapat memulai sesi.");
-        return;
-    }
-    let already_running = GetLastError() == ERROR_ALREADY_EXISTS;
-    let _instance_guard = OwnedHandle::from_raw_handle(handle);
-    if already_running {
-        return;
-    }
-    let Some(h) = load() else {
-        alert(
-            "Sematan tidak dapat dibaca. File lama tetap aman. Periksa %LOCALAPPDATA%\\RelayClip.",
-        );
-        return;
-    };
     let prefs = auxiliary("settings.dat")
         .and_then(|p| fs::read(p).ok())
         .and_then(|b| Prefs::parse(&b))
@@ -811,6 +829,28 @@ pub unsafe fn run() {
             p.v[18] = 3;
             p
         });
+    let id_lang = prefs.indonesian;
+    let alert_text = |en, id| if id_lang { id } else { en };
+    let handle = CreateMutexW(nil(), 0, w!("Local\\RelayClip.Singleton.v3"));
+    if handle.is_null() {
+        alert(alert_text(
+            "Relay could not start this session.",
+            "Relay tidak dapat memulai sesi.",
+        ));
+        return;
+    }
+    let already_running = GetLastError() == ERROR_ALREADY_EXISTS;
+    let _instance_guard = OwnedHandle::from_raw_handle(handle);
+    if already_running {
+        return;
+    }
+    let Some(h) = load() else {
+        alert(alert_text(
+            "Cannot read pins. Original file preserved. Check %LOCALAPPDATA%\\RelayClip.",
+            "Pin gagal dibaca. File lama tetap aman. Cek %LOCALAPPDATA%\\RelayClip.",
+        ));
+        return;
+    };
     let override_win_v = prefs.v[5] == 1;
     let shortcut = prefs.v[0];
     STATE.with(|s| {
@@ -844,12 +884,15 @@ pub unsafe fn run() {
         nil(),
     );
     if w.is_null() || AddClipboardFormatListener(w) == 0 {
-        alert("Gagal memulai Relay.");
+        alert(alert_text("Could not start Relay.", "Gagal memulai Relay."));
         return;
     }
     let registered = hotkey(w, shortcut);
     if !registered {
-        alert("Shortcut sedang dipakai. Buka Relay.exe untuk mengakses panel atau ubah shortcut di Settings.");
+        alert(alert_text(
+            "Shortcut in use. Open Relay.exe or change the shortcut in Settings.",
+            "Shortcut sudah dipakai. Buka Relay.exe atau ganti shortcut di Settings.",
+        ));
     }
     if override_win_v && !shortcut::apply(w, true) {
         STATE.with(|s| {
@@ -857,7 +900,10 @@ pub unsafe fn run() {
             a.p.v[5] = 0;
             a.store();
         });
-        alert("Win + V tetap milik Windows. Gunakan pintasan cadangan Relay.");
+        alert(alert_text(
+            "Windows still handles Win + V. Use the backup shortcut.",
+            "Win + V tetap di Windows. Pakai shortcut cadangan.",
+        ));
     }
     if !background || !registered {
         PostMessageW(w, if registered { open } else { OPEN_SETTINGS }, 0, 0);
@@ -920,11 +966,26 @@ fn panel_toggle_windows() {
         SendMessageW(w, WIN_V, 0, 0);
         assert_eq!(IsWindowVisible(w), 0);
         STATE.with(|s| s.borrow_mut().p.v[5] = 1);
-        for _ in 0..3 {
+        for size in 0..3 {
+            STATE.with(|s| s.borrow_mut().p.panel_size = size);
             SendMessageW(w, WIN_V, 0, 0);
             assert_ne!(IsWindowVisible(w), 0);
             UpdateWindow(w);
             assert!(SURFACE.with(|s| s.borrow().is_some()));
+            STATE.with(|s| {
+                let mut a = s.borrow_mut();
+                a.settings(true);
+                for id in [false, true] {
+                    a.p.indonesian = id;
+                    assert_eq!(rows(&a, 31).0, if id { "Bahasa" } else { "Language" });
+                    for page in 0..5 {
+                        for &item in menu_items(page) {
+                            assert!(!rows(&a, item).0.is_empty());
+                        }
+                    }
+                }
+                a.settings(false);
+            });
             SendMessageW(w, WIN_V, 0, 0);
             assert_eq!(IsWindowVisible(w), 0);
             assert!(SURFACE.with(|s| s.borrow().is_none()));

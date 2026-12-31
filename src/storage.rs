@@ -53,9 +53,9 @@ impl App {
             })
             .ok();
         self.status = if self.job.is_some() {
-            "Memproses…"
+            self.p.tr("Working…", "Memproses…")
         } else {
-            "Penyimpanan gagal"
+            self.p.tr("Save failed", "Gagal menyimpan")
         };
     }
     unsafe fn finish_io(&mut self, w: HWND) {
@@ -63,9 +63,12 @@ impl App {
         if let Ok(Some(h)) = job.join() {
             self.h = h;
             self.search.valid = false;
-            self.status = "Tersimpan";
+            self.status = self.p.tr("Saved", "Tersimpan");
         } else {
-            self.status = "Gagal · Periksa file dan batas data"
+            self.status = self.p.tr(
+                "Failed · Check file and limits",
+                "Gagal · Cek file dan batas data",
+            )
         }
         self.clamp();
         let queued = std::mem::take(&mut self.inbox.0);
