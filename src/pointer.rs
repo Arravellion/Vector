@@ -60,6 +60,14 @@ impl App {
             } else {
                 None
             };
+            if self.hint || self.pointer.hot.row().is_some() != h.row().is_some() {
+                InvalidateRect(w, nil(), 0);
+            }
+            self.hint = false;
+            KillTimer(w, 7);
+            if h.clickable() && !matches!(h, Hit::Paste(_) | Hit::Search) {
+                SetTimer(w, 7, 480, None);
+            }
             self.pointer.hot = h;
             self.redraw_hit(w, h)
         }
@@ -112,7 +120,13 @@ impl App {
         if self.pointer.hot != hot || !hot.clickable() {
             SetCursor(LoadCursorW(
                 nil(),
-                if hot.clickable() { IDC_HAND } else { IDC_ARROW },
+                if hot == Hit::Search {
+                    IDC_IBEAM
+                } else if hot.clickable() {
+                    IDC_HAND
+                } else {
+                    IDC_ARROW
+                },
             ));
         }
         self.hover(w, hot);
@@ -120,6 +134,11 @@ impl App {
             return;
         }
         if m == WM_LBUTTONDOWN {
+            if h == Hit::Search {
+                self.begin_edit(w, false);
+                return;
+            }
+            self.end_edit(w);
             if h.clickable() {
                 self.pointer.pressed = h;
                 SetCapture(w);
@@ -136,6 +155,9 @@ impl App {
             return;
         }
         match clicked {
+            Hit::Filter => {
+                PostMessageW(w, FILTER_MENU, 0, 0);
+            }
             Hit::Pause => self.act(w, 6),
             Hit::Close => self.act(w, 8),
             Hit::Settings => self.settings(true),

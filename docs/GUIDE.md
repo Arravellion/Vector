@@ -4,15 +4,24 @@ A local clipboard manager for 64-bit Windows 10 and 11. It uses Rust and Win32/G
 
 ## Installation and updates
 
-Exit the running copy with F2 → About → Quit Relay. Only pinned items survive exit. Run the x64 setup, then open Relay from Start. You can now delete the downloaded installer. Setup installs into `%LOCALAPPDATA%\Programs\Relay` and redirects an existing Relay startup entry. Windows Settings → Apps removes the program while keeping pins and preferences in `%LOCALAPPDATA%\RelayClip`.
+Pin anything important before closing Relay via F2 → About → Quit Relay. Only pins survive exit. Run the x64 installer once to upgrade from 0.8.0. Setup installs into `%LOCALAPPDATA%\Programs\Relay`. Uninstall through Windows Settings → Apps. Keep your data unless you want to remove pins and preferences.
+
+Installed copies check GitHub daily by default. Disable this under F2 → About → Auto-update. Relay downloads a newer stable setup in the background and checks SHA-256 against SHA256SUMS.txt from the same HTTPS release. This verifies file integrity without a publisher signature. Relay verifies the file again and runs setup silently on the next full start. Opening the panel alone does not restart Relay. Clipboard contents stay local.
 
 For portable use, extract the ZIP to a permanent folder. Disable startup before moving the portable executable, then re-enable it from its new location.
 
 ## Panel size and language
 
-**F2 → Display → Panel size** cycles through Compact (347 × 450), Medium (381 × 495) and Large (416 × 540) at 100% scaling. The panel follows monitor DPI. Choose **F2 → General → Language** to switch between English (default) and Indonesian without restarting. Setup keeps existing preferences unless you select a setting on its final screen.
+**F2 → Display → Panel size** cycles through Compact (347 × 450), Medium (381 × 495) and Large (416 × 540) at 100% scaling. The panel follows monitor DPI. Choose **F2 → General → Language** to switch between English (default) and Indonesian without restarting.
+
+## Files and videos
+
+Relay retains paths for local files and folders. Keep the originals in place. Apps that offer a supported virtual video can supply the first matching stream. Relay stores temporary videos as unencrypted files under `%LOCALAPPDATA%\RelayClip\VideoCache` with a shared 100 MiB limit. Cleanup removes expired files older than 24 hours on a subsequent sweep. Temporary videos cannot be pinned. A URL stays a link. Relay cannot recover video bytes from an app that supplies only a thumbnail or link.
 
 ## Panel navigation
+
+- Click Search or press Ctrl+F. Use Ctrl+A to select and Ctrl+V to paste a query. Choose a filter or type #video or #file.
+- Right-click an item for actions. Press F7 on text to edit a draft. Ctrl+Enter pastes the draft and Esc cancels.
 
 - While Relay is open, Ctrl + Shift + V forces plain-text paste of a selected text clip even in copy-only mode. Images are ignored.
 - Search with #code or #color for common code prefixes and CSS hex colors. Three, six and eight hex digits are supported. Classification is heuristic.
@@ -23,19 +32,19 @@ For portable use, extract the ZIP to a permanent folder. Disable startup before 
 - **F3** previews the selected image or the beginning of a text clip. Masked items and disabled thumbnails stay hidden. Press Esc to return.
 - **F4** hides the panel contents and pauses capture until you press F4 again or exit Relay. The previous pause preference still applies. Windows history remains independent.
 - Combine keywords with **#image**, **#text**, **#link** and **#pin**. Tab opens Favorites.
-- Select **F2 → About → Updates** to contact GitHub and compare the latest release. Select Open to review an available release. No clipboard data is sent.
+- **F2 → About → Updates** checks immediately. In manual mode, Open takes you to the latest release.
 - Panel motion respects Windows animation settings. The entrance lasts 140 ms. Choose F2 → Display → Reduce motion to skip entrance and hover effects.
 
 
 Pause stops Relay from recording new items until you choose Resume. The Favorites tab shows only pinned items. Choose Pin or Unpin to change an item's status. The × on a row deletes the item. The × in the header hides the panel. Open Settings with F2.
 
-A yellow line shows keyboard focus. A gray background marks the mouse target. The delete button turns red when the pointer is over it. A click is canceled if the mouse button is released outside the original target. Relay uses Windows notifications for pointer movement and does not use hover timers. The panel redraws only the areas that change during hover.
+A yellow line shows keyboard focus. A gray background marks the mouse target. The delete button turns red when the pointer is over it. A click is canceled if the mouse button is released outside the original target.
 
 Test manually at Windows scaling levels of 100%, 125%, and 150%. Move the pointer from Pin to ×, then out of the panel. Drag the title, try releasing a click in the gap, and make sure keyboard navigation still works. The preview uses simulated data and fallback fonts.
 
 ## Replace Win + V
 
-1. Leave **Launch Relay and enable Win + V** selected at the end of setup. Select **Also start Relay at sign-in** if you want automatic startup. Fresh profiles default to Win + V. Existing portable users can enable it under F2 → General → Replace Win + V.
+1. Choose **Open Relay with Win + V** and optionally **Start at sign-in** in setup preferences. Change the shortcut later under F2 → General → Replace Win + V.
 2. Close Settings and the panel with Esc twice. In the destination app, press Win + V. Ctrl + Alt + V and any selected global shortcut continue to work.
 3. Turn the option off or choose F2 → Tentang (About) → Keluar dari Relay (Quit Relay) to restore the Windows Win + V shortcut. A saved, enabled option is applied again while Relay is running. Enable Mulai bersama Windows (Start with Windows) if you want it to start automatically.
 
@@ -85,7 +94,7 @@ Click a row to change an option. Tab or the left and right arrow keys move betwe
 - Relay supports Unicode text up to 65,536 UTF-16 units and static PNG and common 24/32-bit DIB and DIBV5 images. Images take priority over text. Relay pastes images as BI_RGB bitmaps. Transparency may change. The default 40 MiB per item fits a 3840 × 2160 screenshot. A lower custom limit still applies. Large images and other formats may be skipped. Pasting uses one format, so rich text formatting is lost.
 - Regular history is lost when the process exits. Pins are encrypted with Windows DPAPI for the active account and stored in %LOCALAPPDATA%\RelayClip\pins.bin. Delete the data folder while Relay is stopped to remove pins. Old VaultClip archives are not migrated.
 - Relay checks Windows exclusion markers and some password-manager process names. Secrets copied from other sources may still be recorded. Use Pause before copying a secret. Cleanup applies only inside Relay. Windows Clipboard, Win+V history, and system sync are separate.
-- This version does not include an editor, folder categories, theme switching, or a master password phrase. The panel cannot be locked. Search uses direct keyboard input without a special IME control.
+- The panel cannot be locked. Avoid copying sensitive content while capture is enabled.
 
 ## Verification
 
@@ -96,7 +105,7 @@ cargo test --locked
 cargo build --release --locked
 ~~~
 
-The local executable is written to target\release\relay-clip.exe. The Windows workflow includes DPAPI tests. The portable development package is cross-compiled with Rust 1.88. GitHub Actions uses MSVC. 22 logic tests pass on Linux. Windows integration has not been tested directly.
+The local executable is written to target\release\relay-clip.exe. The Windows workflow includes DPAPI tests. The portable development package is cross-compiled with Rust 1.88. GitHub Actions uses MSVC. 52 logic tests pass on Linux. Windows integration has not been tested directly.
 
 Test manually with Notepad and Paint. Check Unicode text and image pasting, search, Pause, and cleanup. Pin one item, quit Relay, and open it again. Only pinned items should remain.
 

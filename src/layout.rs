@@ -225,11 +225,22 @@ fn rows(a: &App, i: usize) -> (&'static str, &'static str, String) {
                 format!("{:.1} MiB", a.ram as f64 / 1024.)
             },
         ),
+        35 => (
+            tr("Auto-update", "Update otomatis"),
+            tr("Install on next launch", "Pasang saat dibuka lagi"),
+            if a.portable {
+                tr("Manual", "Manual").into()
+            } else {
+                on(a.auto)
+            },
+        ),
         33 => (
             tr("Updates", "Pembaruan"),
             tr("Check GitHub releases", "Cek rilis di GitHub"),
             if a.checking {
                 "…"
+            } else if a.ready {
+                tr("Ready", "Siap")
             } else if a.newer {
                 tr("Open ↗", "Buka ↗")
             } else {
@@ -296,6 +307,27 @@ fn layout(g: &Canvas, a: &App) {
             14,
             SUB,
             tr("F4  Resume     Esc  Close", "F4  Lanjutkan     Esc  Tutup"),
+        );
+        return;
+    }
+    if a.draft {
+        g.text(
+            19,
+            17,
+            380,
+            18,
+            YELLOW,
+            tr("Edit before paste", "Edit sebelum tempel"),
+        );
+        g.rounded(Area(15, 66, 386, 418), 6, ACTIVE);
+        g.center(
+            Area(0, 493, 416, 32),
+            15,
+            WHITE,
+            tr(
+                "Ctrl+Enter  Paste     Esc  Cancel",
+                "Ctrl+Enter  Tempel     Esc  Batal",
+            ),
         );
         return;
     }
@@ -450,39 +482,64 @@ fn layout(g: &Canvas, a: &App) {
             g.rect(19, y + height - 1, 378, 1, EDGE)
         }
     } else {
-        g.rounded(Area(16, 62, 384, 36), 6, ACTIVE);
-        g.text(29, 68, 19, 16, YELLOW, ">");
-        if a.query.is_empty() {
+        let focus = !a.edit.is_null();
+        g.rounded(
+            Area(16, 62, 384, 36),
+            6,
+            if focus {
+                YELLOW
+            } else if hot == Hit::Search {
+                0x80868f
+            } else {
+                EDGE
+            },
+        );
+        g.rounded(
+            Area(17, 63, 382, 34),
+            5,
+            if hot == Hit::Search && !focus {
+                0x32383e
+            } else {
+                ACTIVE
+            },
+        );
+        g.text(26, 69, 17, 15, YELLOW, ">");
+        if !focus {
+            if a.query.is_empty() {
+                g.text(
+                    43,
+                    69,
+                    261,
+                    15,
+                    SUB,
+                    tr("Search clips   Ctrl+F", "Cari salinan   Ctrl+F"),
+                );
+            } else {
+                g.text(43, 69, 310, 15, WHITE, &String::from_utf16_lossy(&a.query));
+            }
+        }
+        if !a.query.is_empty() {
+            button(Hit::ResetQuery, 18, "×", SUB)
+        } else if !focus {
             g.text(
-                50,
-                69,
-                285,
-                15,
-                SUB,
-                tr(
-                    "Search   #image   #code   #color",
-                    "Cari   #gambar   #kode   #warna",
-                ),
-            );
-            g.text(
-                331,
+                327,
                 72,
-                63,
+                67,
                 12,
                 SUB,
                 &format!("{:02} / {:02}", a.h.0.len(), a.p.count()),
             )
-        } else {
-            g.text(
-                50,
-                68,
-                306,
-                16,
-                WHITE,
-                &String::from_utf16_lossy(&a.query[a.query.len().saturating_sub(34)..]),
-            );
-            button(Hit::ResetQuery, 18, "×", SUB)
         }
+        button(
+            Hit::Filter,
+            14,
+            "Filter  ▾",
+            if a.query.first() == Some(&35) {
+                YELLOW
+            } else {
+                SUB
+            },
+        );
         for (h, t, on) in [
             (Hit::History, tr("History", "Riwayat"), !a.only),
             (Hit::Pinned, tr("Favorites", "Favorit"), a.only),
@@ -560,8 +617,19 @@ fn layout(g: &Canvas, a: &App) {
                     g.rect(14, y + 14, 3, 32, YELLOW);
                 }
                 let hide = c.private && a.p.v[6] == 0;
-                let swatch = if hide { None } else { hex_color(&c.label) };
-                let x = if let Some(rgb) = swatch {
+                let swatch = if hide || c.format != 13 {
+                    None
+                } else {
+                    hex_color(&c.label)
+                };
+                let details = a.file_info(c);
+                let x = if let Some(thumb) = details
+                    .and_then(|v| v.thumb.as_ref())
+                    .filter(|_| a.p.v[22] == 0)
+                {
+                    g.thumb(thumb, y);
+                    81
+                } else if let Some(rgb) = swatch {
                     g.rounded(Area(24, y + 18, 24, 24), 5, SUB);
                     g.rounded(Area(25, y + 19, 22, 22), 4, rgb);
                     58
@@ -587,6 +655,14 @@ fn layout(g: &Canvas, a: &App) {
                     tr("SENSITIVE", "SENSITIF")
                 } else if c.format == 8 {
                     tr("IMAGE", "GAMBAR")
+                } else if c.format == FILES {
+                    if c.video() {
+                        "VIDEO"
+                    } else {
+                        tr("FILE", "BERKAS")
+                    }
+                } else if c.video() {
+                    "VIDEO URL"
                 } else if swatch.is_some() {
                     "HEX"
                 } else if is_code(&c.label) {
@@ -596,7 +672,26 @@ fn layout(g: &Canvas, a: &App) {
                 } else {
                     tr("TEXT", "TEKS")
                 };
-                g.text(x, y + 7, 250, 12, if c.pin { YELLOW } else { SUB }, kind);
+                let age = elapsed_label(now().saturating_sub(c.created));
+                let info = if let Some(d) = details {
+                    format!("{kind}  ·  {}  ·  {age}", d.detail)
+                } else {
+                    format!("{kind}  ·  {age}")
+                };
+                g.text(
+                    x,
+                    y + 7,
+                    302 - x,
+                    12,
+                    if details.is_some_and(|d| d.missing) {
+                        0xff997d
+                    } else if c.pin {
+                        YELLOW
+                    } else {
+                        SUB
+                    },
+                    &info,
+                );
                 g.text(
                     x,
                     y + 25,
@@ -620,8 +715,15 @@ fn layout(g: &Canvas, a: &App) {
                     if c.pin { YELLOW } else { SUB },
                 );
                 button(Hit::Delete(row), 18, "×", SUB);
+                if let Some((t, ref key)) = a.deleting {
+                    if key.ptr_eq(&Arc::downgrade(&c.data)) {
+                        let n = (386. * (t.elapsed().as_secs_f32() / 0.12).min(1.)) as i32;
+                        g.rect(15, y, n, 59, BG);
+                        g.rect(15 + n, y + 8, 2, 42, 0xff997d);
+                    }
+                }
             }
-            if list.len() > 6 {
+            if list.len() > 6 && (a.scroll || hot.row().is_some()) {
                 g.rect(
                     407,
                     136 + 360 * a.top as i32 / list.len() as i32,
@@ -630,6 +732,31 @@ fn layout(g: &Canvas, a: &App) {
                     SUB,
                 )
             }
+        }
+    }
+    if a.hint {
+        let hint = match hot {
+            Hit::Filter => tr("Filter clips", "Filter salinan"),
+            Hit::Pin(_) => "Ctrl+P",
+            Hit::Delete(_) => tr("Delete", "Hapus"),
+            Hit::Close => "Esc",
+            Hit::Pause => tr("Pause / resume", "Jeda / lanjut"),
+            Hit::Settings => "F2",
+            Hit::Clear => tr("Clear unpinned", "Hapus tanpa pin"),
+            Hit::Pinned | Hit::History => "Tab",
+            Hit::ResetQuery => "Ctrl+L",
+            _ => "",
+        };
+        if !hint.is_empty() {
+            let Area(x, y, width, height) = hot.area(a.page);
+            let r = Area(
+                (x + width / 2 - 62).clamp(10, 282),
+                if y > 420 { y - 30 } else { y + height + 1 },
+                124,
+                27,
+            );
+            g.rounded(r, 5, EDGE);
+            g.center(r, 14, WHITE, hint);
         }
     }
     if !g.visible(498, 41) {

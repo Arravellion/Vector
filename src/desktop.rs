@@ -114,11 +114,21 @@ unsafe fn with_clipboard_bytes<R>(
     GlobalUnlock(h);
     Some(v)
 }
+#[cfg(test)]
 unsafe fn capture(
+    w: HWND,
+    p: &Prefs,
+    e: &[String],
+    prev: Option<&Clip>,
+) -> Result<Option<Clip>, ()> {
+    capture_inner(w, p, e, prev, &mut None)
+}
+unsafe fn capture_inner(
     hwnd: HWND,
     p: &Prefs,
     excluded: &[String],
     previous: Option<&Clip>,
+    video: &mut Option<VideoRequest>,
 ) -> Result<Option<Clip>, ()> {
     if OpenClipboard(hwnd) == 0 {
         return Err(());
@@ -165,6 +175,24 @@ unsafe fn capture(
                 {
                     return Ok(None);
                 }
+            }
+        }
+    }
+    if IsClipboardFormatAvailable(FILES) != 0 {
+        return drop_files().map(Some).ok_or(());
+    }
+    *video = request_video();
+    if video.is_some() {
+        return Ok(None);
+    }
+    if p.v[7] == 0 {
+        let url = RegisterClipboardFormatW(w!("UniformResourceLocatorW"));
+        if url != 0 && IsClipboardFormatAvailable(url) != 0 {
+            if let Some(c) = read(url, 131088)
+                .and_then(|v| Clip::new(13, v))
+                .filter(|c| is_link(&c.label))
+            {
+                return Ok(Some(c));
             }
         }
     }
@@ -263,6 +291,16 @@ const OPEN_SETTINGS: u32 = WM_APP + 5;
 #[derive(Default)]
 struct App {
     p: Prefs,
+    edit: HWND,
+    edit_font: HFONT,
+    draft: bool,
+    hint: bool,
+    scroll: bool,
+    deleting: Option<(std::time::Instant, Weak<Payload>)>,
+    media_job: Option<std::thread::JoinHandle<Option<Clip>>>,
+    next_video: Option<VideoRequest>,
+    info_job: Option<std::thread::JoinHandle<Option<FileInfo>>>,
+    file_details: Vec<FileInfo>,
     job: Option<DiskJob>,
     inbox: Inbox,
     settings_open: bool,
@@ -285,6 +323,9 @@ struct App {
     motion: Option<(std::time::Instant, i32, i32, i32)>,
     checking: bool,
     newer: bool,
+    auto: bool,
+    portable: bool,
+    ready: bool,
     pos: usize,
     top: usize,
     target: HWND,
@@ -299,6 +340,8 @@ struct App {
     search: SearchCache,
 }
 thread_local! {static STATE:RefCell<App>=RefCell::new(App::default());}
+include!("editor.rs");
+include!("media.rs");
 include!("storage.rs");
 include!("settings.rs");
 include!("pointer.rs");
@@ -319,6 +362,10 @@ impl App {
         self.visible_rows = count.saturating_sub(self.top).min(6);
     }
     unsafe fn show(&mut self, w: HWND) {
+        self.end_edit(w);
+        self.hint = false;
+        self.scroll = false;
+        self.deleting = None;
         if IsWindowVisible(w) != 0 {
             let restore = GetForegroundWindow() == w;
             ShowWindow(w, SW_HIDE);
@@ -330,6 +377,7 @@ impl App {
         KillTimer(w, 2);
         self.pending = 0;
         self.target = GetForegroundWindow();
+        self.file_details.clear();
         self.preview = false;
         self.query.clear();
         self.pos = 0;
@@ -392,7 +440,7 @@ impl App {
         PostMessageW(w, AFTER_OPEN, 0, 0);
     }
     unsafe fn act(&mut self, w: HWND, action: u32) {
-        if self.job.is_some() && matches!(action, 3 | 4 | 5) {
+        if self.job.is_some() && matches!(action, 3 | 4 | 5 | 15) {
             return;
         }
         let i = self.list().get(self.pos).copied();
@@ -407,6 +455,17 @@ impl App {
                     return;
                 }
                 if let Some(i) = i {
+                    if self.h.0[i].paths().is_some_and(|paths| {
+                        paths
+                            .iter()
+                            .any(|name| !std::path::Path::new(name).exists())
+                    }) {
+                        self.status = self.p.tr(
+                            "File moved or unavailable",
+                            "Berkas dipindah atau tidak tersedia",
+                        );
+                        return;
+                    }
                     if write(w, &self.h.0[i]) {
                         self.own = GetClipboardSequenceNumber();
                         ShowWindow(w, SW_HIDE);
@@ -427,6 +486,20 @@ impl App {
             }
             3 => {
                 if let Some(i) = i {
+                    if !self.h.0[i].pin
+                        && self.h.0[i].paths().is_some_and(|paths| {
+                            paths.iter().any(|s| {
+                                cache_path()
+                                    .is_some_and(|dir| std::path::Path::new(s).starts_with(dir))
+                            })
+                        })
+                    {
+                        self.status = self.p.tr(
+                            "Save temporary video before pinning",
+                            "Simpan video sementara sebelum pin",
+                        );
+                        return;
+                    }
                     let mut next = self.h.clone();
                     next.0[i].pin ^= true;
                     self.begin_io(w, DiskOp::Save, next);
@@ -440,8 +513,17 @@ impl App {
                     self.confirm = true
                 }
             }
-            5 => {
+            5 | 15 => {
                 if let Some(i) = i {
+                    if action == 5
+                        && self.animate
+                        && self.p.v[23] == 0
+                        && SetTimer(w, 9, 16, None) != 0
+                    {
+                        self.deleting =
+                            Some((std::time::Instant::now(), Arc::downgrade(&self.h.0[i].data)));
+                        return;
+                    }
                     if self.h.0[i].pin {
                         let mut next = self.h.clone();
                         next.0.remove(i);
@@ -469,7 +551,7 @@ impl App {
             }
             _ => {}
         }
-        if matches!(action, 3 | 4 | 5) {
+        if matches!(action, 3 | 4 | 5 | 15) {
             self.search.valid = false
         }
         self.expiry(w)
@@ -514,6 +596,96 @@ impl App {
         }
     }
     unsafe fn event(&mut self, w: HWND, m: u32, k: usize, l: isize) {
+        if m == WM_TIMER && k == 11 {
+            if let Some(dir) = cache_path().filter(|d| d.exists()) {
+                let _ = std::thread::Builder::new().spawn(move || cache_remaining(&dir));
+            }
+            return;
+        }
+        if self.draft
+            && matches!(
+                m,
+                WM_LBUTTONDOWN | WM_LBUTTONUP | WM_MOUSEMOVE | WM_MOUSEWHEEL
+            )
+        {
+            return;
+        }
+        if m == WM_TIMER && k == 7 {
+            KillTimer(w, 7);
+            self.hint = self.pointer.hot.clickable();
+            InvalidateRect(w, nil(), 0);
+            return;
+        }
+        if m == WM_TIMER && k == 8 {
+            KillTimer(w, 8);
+            self.scroll = false;
+            InvalidateRect(w, nil(), 0);
+            return;
+        }
+        if m == WM_TIMER && k == 9 {
+            if let Some((t, ref key)) = self.deleting {
+                if t.elapsed().as_millis() < 120 {
+                    InvalidateRect(w, nil(), 0);
+                    return;
+                }
+                let pos = self
+                    .list()
+                    .iter()
+                    .position(|&i| key.ptr_eq(&Arc::downgrade(&self.h.0[i].data)));
+                self.deleting = None;
+                if let Some(pos) = pos {
+                    self.pos = pos;
+                    self.act(w, 15);
+                }
+            }
+            KillTimer(w, 9);
+            InvalidateRect(w, nil(), 0);
+            return;
+        }
+        if m == WM_MOUSEWHEEL
+            || m == WM_KEYDOWN && matches!(k as u16, VK_UP | VK_DOWN | VK_HOME | VK_END)
+        {
+            self.scroll = SetTimer(w, 8, 900, None) != 0;
+        }
+        if m == EDIT_DONE {
+            self.finish_edit(w, k as u16);
+            return;
+        }
+        if m == EDIT_PASS {
+            self.end_edit(w);
+            self.event(w, WM_KEYDOWN, k, l);
+            return;
+        }
+        if m == WM_COMMAND
+            && k >> 16 == EN_CHANGE as usize
+            && !self.edit.is_null()
+            && l as HWND == self.edit
+            && !self.draft
+        {
+            self.query = self.read_edit();
+            self.pos = 0;
+            self.clamp();
+            InvalidateRect(w, nil(), 0);
+            return;
+        }
+        if m == WM_CHAR
+            && k >= 32
+            && k != 127
+            && !self.settings_open
+            && !self.preview
+            && !self.privacy
+            && self.edit.is_null()
+        {
+            self.begin_edit(w, false);
+            if !self.edit.is_null() {
+                SendMessageW(self.edit, WM_CHAR, k, l);
+                self.query = self.read_edit();
+                self.pos = 0;
+                self.clamp();
+                InvalidateRect(w, nil(), 0);
+                return;
+            }
+        }
         if m == WM_TIMER && k == 5 {
             KillTimer(w, 5);
             if let (Some((start, base)), Some(end)) = (self.cpu_start.take(), cpu_ticks()) {
@@ -673,10 +845,59 @@ impl App {
             self.status = "";
         }
         match m {
+            INFO_DONE => {
+                if let Some(t) = self.info_job.take().and_then(|j| j.join().ok().flatten()) {
+                    if IsWindowVisible(w) != 0 && !self.privacy {
+                        self.file_details.insert(0, t);
+                        self.file_details.truncate(6);
+                    }
+                }
+            }
+            MEDIA_DONE => {
+                SetTimer(w, 11, 86400000, None);
+                if let Some(c) = self.media_job.take().and_then(|j| j.join().ok().flatten()) {
+                    if !self.paused && !self.privacy {
+                        if self.job.is_some() {
+                            self.inbox.push(c, &self.p)
+                        } else {
+                            self.receive(w, std::iter::once(c))
+                        }
+                    }
+                } else {
+                    self.status = self.p.tr(
+                        "Video unavailable or over 100 MiB",
+                        "Video tidak tersedia atau >100 MiB",
+                    )
+                }
+                if let Some(req) = self.next_video.take() {
+                    if !self.paused && !self.privacy {
+                        self.start_video(w, req)
+                    }
+                }
+            }
+            AUTO_CHECK => {
+                self.check_updates(w, false);
+                return;
+            }
+            WM_TIMER if k == 10 => {
+                KillTimer(w, 10);
+                self.check_updates(w, false);
+                return;
+            }
             UPDATE_DONE => {
+                self.ready = k == 3;
+                if l == 0 && k != 3 {
+                    self.checking = false;
+                    return;
+                }
+
                 self.checking = false;
                 self.newer = k == 2;
                 self.status = match k {
+                    3 => self.p.tr(
+                        "Ready · Reopen Relay to update",
+                        "Siap · Buka ulang Relay untuk update",
+                    ),
                     1 => self.p.tr("Up to date", "Versi terbaru"),
                     2 => self.p.tr(
                         "Update available · Select Open",
@@ -710,7 +931,8 @@ impl App {
                     && IsWindowVisible(w) != 0
                     && GetForegroundWindow() == w
                     && !self.settings_open
-                    && !self.privacy =>
+                    && !self.privacy
+                    && !self.draft =>
             {
                 self.act(w, 10)
             }
@@ -742,7 +964,17 @@ impl App {
                 {
                     return;
                 }
-                let captured = capture(w, &self.p, &self.excluded.names, self.h.0.first());
+                let mut video = None;
+                let captured = capture_inner(
+                    w,
+                    &self.p,
+                    &self.excluded.names,
+                    self.h.0.first(),
+                    &mut video,
+                );
+                if let Some(req) = video {
+                    self.start_video(w, req);
+                }
                 if captured.is_ok() {
                     self.seen = sequence;
                 }
@@ -802,6 +1034,20 @@ impl App {
                     k as u16
                 };
                 match key {
+                    VK_F7 => self.begin_edit(w, true),
+                    VK_F if down(VK_CONTROL) => self.begin_edit(w, false),
+                    VK_A | VK_V if down(VK_CONTROL) && !down(VK_SHIFT) && !down(VK_MENU) => {
+                        self.begin_edit(w, false);
+                        if !self.edit.is_null() {
+                            if key == VK_A {
+                                SendMessageW(self.edit, EM_SETSEL, 0, -1);
+                            } else {
+                                SendMessageW(self.edit, WM_PASTE, 0, 0);
+                                self.query = self.read_edit();
+                                self.pos = 0;
+                            }
+                        }
+                    }
                     VK_DOWN => self.pos += 1,
                     VK_UP => self.pos = self.pos.saturating_sub(1),
                     VK_HOME => self.pos = 0,
@@ -951,6 +1197,17 @@ unsafe fn clear_fade(w: HWND) {
 }
 unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
     match m {
+        WM_CONTEXTMENU | FILTER_MENU => {
+            popup(w, m == FILTER_MENU, l);
+            return 0;
+        }
+        WM_CTLCOLOREDIT => {
+            let dc = k as HDC;
+            SetTextColor(dc, color(WHITE));
+            SetBkColor(dc, color(ACTIVE));
+            SetDCBrushColor(dc, color(ACTIVE));
+            return GetStockObject(DC_BRUSH) as isize;
+        }
         WM_SETCURSOR if (l as u16) == HTCAPTION as u16 => {
             SetCursor(LoadCursorW(nil(), IDC_SIZEALL));
             return 1;
@@ -979,6 +1236,7 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
             clear_fade(w);
             STATE.with(|s| {
                 if let Ok(mut a) = s.try_borrow_mut() {
+                    a.end_edit(w);
                     a.motion = None;
                     a.defer_thumbs = false;
                 }
@@ -1003,6 +1261,7 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
             clear_fade(w);
             STATE.with(|s| {
                 if let Ok(mut a) = s.try_borrow_mut() {
+                    a.end_edit(w);
                     a.motion = None;
                     a.defer_thumbs = false;
                 }
@@ -1030,7 +1289,7 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
         }
         WM_PAINT => paint(w),
         WM_SHOWWINDOW if k == 0 => {
-            for timer in [4, 5, 6] {
+            for timer in [4, 5, 6, 7, 8, 9] {
                 KillTimer(w, timer);
             }
             clear_fade(w);
@@ -1042,6 +1301,7 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
             clear_fade(w);
             STATE.with(|s| {
                 if let Ok(mut a) = s.try_borrow_mut() {
+                    a.end_edit(w);
                     a.motion = None;
                     a.defer_thumbs = false;
                 }
@@ -1099,6 +1359,11 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
             });
         }
         WM_DESTROY => {
+            STATE.with(|s| {
+                if let Ok(mut a) = s.try_borrow_mut() {
+                    a.end_edit(w);
+                }
+            });
             release_surface();
             shortcut::apply(w, false);
             STATE.with(|s| {
@@ -1117,16 +1382,30 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
             RemoveClipboardFormatListener(w);
             PostQuitMessage(0);
         }
-        AFTER_OPEN | RECONNECT | UPDATE_DONE | STORAGE_DONE | WM_HOTKEY | WIN_V | OPEN_PANEL
+        AUTO_CHECK | WM_COMMAND | EDIT_PASS | EDIT_DONE | INFO_DONE | MEDIA_DONE | AFTER_OPEN
+        | RECONNECT | UPDATE_DONE | STORAGE_DONE | WM_HOTKEY | WIN_V | OPEN_PANEL
         | OPEN_SETTINGS | WM_CLIPBOARDUPDATE | WM_TIMER | WM_LBUTTONUP | WM_MOUSEMOVE
         | WM_MOUSELEAVE | WM_LBUTTONDOWN | WM_CAPTURECHANGED | WM_CANCELMODE | WM_MOUSEWHEEL
         | WM_KEYDOWN | WM_CHAR => {
             STATE.with(|s| {
                 if let Ok(mut a) = s.try_borrow_mut() {
-                    a.event(w, m, k, l)
+                    a.event(w, m, k, l);
+                    if !a.edit.is_null()
+                        && (a.privacy || a.settings_open || a.preview || IsWindowVisible(w) == 0)
+                    {
+                        a.end_edit(w);
+                    }
+                    if !matches!(m, WM_MOUSEMOVE | WM_MOUSELEAVE | WM_LBUTTONDOWN) {
+                        a.schedule_info(w)
+                    }
                 } else if matches!(
                     m,
-                    AFTER_OPEN
+                    WM_COMMAND
+                        | EDIT_PASS
+                        | EDIT_DONE
+                        | INFO_DONE
+                        | MEDIA_DONE
+                        | AFTER_OPEN
                         | RECONNECT
                         | WM_HOTKEY
                         | UPDATE_DONE
@@ -1207,6 +1486,9 @@ pub unsafe fn run() {
     if already_running {
         return;
     }
+    if !args.iter().any(|s| s == "--configure") && apply_pending(background).is_some() {
+        return;
+    }
     let Some(h) = load() else {
         alert(alert_text(
             "Cannot read pins. Original file preserved. Check %LOCALAPPDATA%\\RelayClip.",
@@ -1214,6 +1496,35 @@ pub unsafe fn run() {
         ));
         return;
     };
+    if args.iter().any(|s| s == "--configure") {
+        if let Some(dir) = path().and_then(|v| v.parent().map(|v| v.to_owned())) {
+            let _ = fs::create_dir_all(dir);
+        }
+        for (flag, i) in [("--win=", 5), ("--login=", 2)] {
+            if let Some(value) = args.iter().find_map(|s| s.strip_prefix(flag)) {
+                if matches!(value, "0" | "1") && (i != 2 || startup(value == "1").is_some()) {
+                    prefs.v[i] = usize::from(value == "1");
+                }
+            }
+        }
+        if args.iter().any(|s| s == "--lang=id") {
+            prefs.indonesian = true
+        }
+        if args.iter().any(|s| s == "--lang=en") {
+            prefs.indonesian = false
+        }
+        if let Some(f) = auxiliary("updates.off") {
+            if args.iter().any(|s| s == "--auto=0") {
+                let _ = fs::write(f, []);
+            } else if args.iter().any(|s| s == "--auto=1") {
+                let _ = fs::remove_file(f);
+            }
+        }
+        if persist(&prefs).is_none() {
+            std::process::exit(2)
+        }
+        return;
+    }
     if args.iter().any(|s| s == "--replace-win-v") {
         if args.iter().any(|s| s == "--enable-startup") {
             if startup(true).is_some() {
@@ -1227,10 +1538,15 @@ pub unsafe fn run() {
             alert("Could not save Win + V preference.")
         }
     }
+    if let Some(dir) = cache_path().filter(|dir| dir.exists()) {
+        let _ = std::thread::Builder::new().spawn(move || cache_remaining(&dir));
+    }
     let override_win_v = prefs.v[5] == 1;
     let shortcut = prefs.v[0];
     STATE.with(|s| {
         let mut a = s.borrow_mut();
+        a.portable = !installed();
+        a.auto = auto_enabled();
         a.h = h;
         a.p = prefs;
         a.excluded.refresh();
@@ -1249,7 +1565,7 @@ pub unsafe fn run() {
         WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
         id,
         w!("Relay"),
-        WS_POPUP,
+        WS_POPUP | WS_CLIPCHILDREN,
         0,
         0,
         WIDTH,
@@ -1262,6 +1578,12 @@ pub unsafe fn run() {
     if w.is_null() || AddClipboardFormatListener(w) == 0 {
         alert(alert_text("Could not start Relay.", "Gagal memulai Relay."));
         return;
+    }
+    if cache_path().is_some_and(|d| d.exists()) {
+        SetTimer(w, 11, 86400000, None);
+    }
+    if auto_enabled() {
+        PostMessageW(w, AUTO_CHECK, 0, 0);
     }
     let registered = hotkey(w, shortcut);
     if !registered {
@@ -1384,6 +1706,25 @@ fn panel_toggle_windows() {
         STATE.with(|s| s.borrow_mut().p.v[5] = 0);
         SendMessageW(w, WIN_V, 0, 0);
         assert_eq!(IsWindowVisible(w), 0);
+        STATE.with(|s| {
+            let mut a = s.borrow_mut();
+            a.settings(false);
+            a.h.0.push(Clip::new(13, vec![65, 0, 0, 0]).unwrap());
+            a.search.valid = false;
+        });
+        SendMessageW(w, WM_HOTKEY, 1, 0);
+        SendMessageW(w, WM_CHAR, 65, 1);
+        let e = STATE.with(|s| s.borrow().edit);
+        assert!(!e.is_null());
+        assert_eq!(GetWindowTextLengthW(e), 1);
+        SetWindowTextW(e, w!("missing"));
+        STATE.with(|s| assert!(s.borrow().list().is_empty()));
+        SetWindowTextW(e, w!("A"));
+        SendMessageW(w, EDIT_DONE, VK_ESCAPE as usize, 0);
+        SendMessageW(w, WM_KEYDOWN, VK_F7 as usize, 0);
+        STATE.with(|s| assert!(s.borrow().draft));
+        SendMessageW(w, EDIT_DONE, VK_ESCAPE as usize, 0);
+        SendMessageW(w, WM_HOTKEY, 1, 0);
         DestroyWindow(w);
         UnregisterClassW(wc.lpszClassName, wc.hInstance);
     }
@@ -1455,6 +1796,10 @@ fn image_clipboard_windows() {
             let pasted = capture(w, &Prefs::default(), &[], None).unwrap().unwrap();
             assert_eq!(pasted.data, c.data);
         }
+        let files = file_clip(&[r"C:\Videos\Clip.mp4".into(), r"C:\Folder".into()]).unwrap();
+        assert!(write(w, &files));
+        let grabbed = capture(w, &Prefs::default(), &[], None).unwrap().unwrap();
+        assert_eq!(grabbed.paths(), files.paths());
         DestroyWindow(w);
     }
 }

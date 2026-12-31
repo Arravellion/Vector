@@ -34,6 +34,9 @@ impl SearchCache {
             }
             folded.split_whitespace().all(|q| match q {
                 "#image" | "#gambar" => c.format == 8,
+                "#file" | "#berkas" => c.format == FILES,
+                "#video" => c.video(),
+                "#url" => is_link(&c.label),
                 "#text" | "#teks" => c.format == 13,
                 "#pin" => c.pin,
                 "#link" => is_link(&c.label),

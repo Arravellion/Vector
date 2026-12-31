@@ -11,6 +11,7 @@ fn main() {
 }
 
 include!("geometry.rs");
+include!("files.rs");
 include!("images.rs");
 include!("payload.rs");
 include!("cache.rs");
@@ -63,6 +64,7 @@ impl Clip {
             return None;
         }
         let label = match format {
+            FILES => file_label(&file_list(&data)?),
             13 => {
                 let units: Vec<_> = data
                     .chunks_exact(2)

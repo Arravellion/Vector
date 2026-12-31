@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.0
+
+- Search with a native text field, selection, caret and filter menu. Edit a text copy before pasting with F7.
+- Capture file and folder references, supported video streams and links. Load file previews on demand and limit temporary videos to 100 MiB on disk.
+- Choose shortcut and startup preferences in the redesigned English and Indonesian per-user installer.
+- Installed copies check stable GitHub releases daily by default. Relay verifies the installer checksum and applies the update at the next full start. Portable copies update manually.
+
 ## 0.8.0
 
 - Try system registration for Win + V before using the keyboard hook. Elevated apps can still retain the Windows shortcut. Use Ctrl + Alt + V by default as backup.

@@ -377,20 +377,31 @@ impl App {
         let ok = match i {
             33 if self.newer => open_file(w, RELEASES),
             33 => {
-                if !self.checking {
-                    let dest = w as usize;
-                    self.checking = std::thread::Builder::new()
-                        .spawn(move || {
-                            let result = match check_version() {
-                                Some(true) => 2,
-                                Some(false) => 1,
-                                None => 0,
-                            };
-                            PostMessageW(dest as HWND, UPDATE_DONE, result, 0);
-                        })
-                        .is_ok();
-                }
+                self.check_updates(w, true);
                 return;
+            }
+            35 => {
+                if !installed() {
+                    self.status = self
+                        .p
+                        .tr("Portable · Manual updates", "Portabel · Update manual");
+                    return;
+                }
+                let Some(f) = auxiliary("updates.off") else {
+                    return;
+                };
+                if auto_enabled() {
+                    KillTimer(w, 10);
+                    let _ = fs::remove_file(auxiliary("upgrade.ready").unwrap());
+                    fs::write(f, []).is_ok()
+                } else {
+                    let ok = fs::remove_file(f).is_ok();
+                    if ok {
+                        self.newer = false;
+                        self.check_updates(w, false);
+                    }
+                    ok
+                }
             }
             30 => open_file(w, "ms-settings:clipboard"),
             9 => auxiliary("exclude.txt").is_some_and(|f| {
@@ -443,6 +454,10 @@ impl App {
             }
             _ => return,
         };
+        self.auto = auto_enabled();
+        if !self.auto {
+            self.ready = false;
+        }
         self.search.valid = false;
         self.status = if ok {
             self.p.tr("Done", "Selesai")
@@ -516,39 +531,7 @@ fn exclusion_cache_handles_edit_read_error_and_removal() {
 }
 const UPDATE_DONE: u32 = WM_APP + 7;
 const RELEASES: &str = "https://github.com/VFadhila97/Relay/releases/latest";
-unsafe fn check_version() -> Option<bool> {
-    use windows_sys::Win32::Networking::WinInet::*;
-    let session = InternetOpenW(w!("Relay"), INTERNET_OPEN_TYPE_PRECONFIG, nil(), nil(), 0);
-    if session.is_null() {
-        return None;
-    }
-    let req = InternetOpenUrlW(
-        session,
-        wide(RELEASES).as_ptr(),
-        nil(),
-        0,
-        INTERNET_FLAG_NO_COOKIES
-            | INTERNET_FLAG_RELOAD
-            | INTERNET_FLAG_NO_CACHE_WRITE
-            | INTERNET_FLAG_NO_UI,
-        0,
-    );
-    let mut url = [0u16; 512];
-    let mut len = 1024;
-    let ok = !req.is_null()
-        && InternetQueryOptionW(req, INTERNET_OPTION_URL, url.as_mut_ptr().cast(), &mut len) != 0;
-    if !req.is_null() {
-        InternetCloseHandle(req);
-    }
-    InternetCloseHandle(session);
-    if !ok {
-        return None;
-    }
-    let s = String::from_utf16_lossy(&url[..url.iter().position(|&u| u == 0)?]);
-    let tag = s.strip_prefix("https://github.com/VFadhila97/Relay/releases/tag/v")?;
-    Some(version(tag)? > version(env!("CARGO_PKG_VERSION"))?)
-}
-
+include!("updater.rs");
 unsafe fn cpu_ticks() -> Option<u64> {
     let (mut a, mut b, mut k, mut u) = (zeroed(), zeroed(), zeroed(), zeroed());
     if GetProcessTimes(GetCurrentProcess(), &mut a, &mut b, &mut k, &mut u) == 0 {

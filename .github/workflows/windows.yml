@@ -92,6 +92,8 @@ jobs:
           $p = Start-Process $setup -ArgumentList '/S' -Wait -PassThru
           if ($p.ExitCode -ne 0 -or !(Test-Path $link)) { throw 'Missing Start menu shortcut or setup failed' }
           if ((Get-FileHash "$dir\Relay.exe").Hash -ne (Get-FileHash dist/Relay.exe).Hash) { throw 'Installed executable mismatch' }
+          $again = Start-Process $setup -ArgumentList '/S' -Wait -PassThru
+          if ($again.ExitCode -ne 0 -or (Get-FileHash "$dir\Relay.exe").Hash -ne (Get-FileHash dist/Relay.exe).Hash) { throw 'Update failed' }
           $u = Start-Process "$dir\Uninstall.exe" -ArgumentList '/S' -PassThru -Wait
           if ($u.ExitCode -ne 0 -or (Test-Path "$dir\Relay.exe") -or (Test-Path $link)) { throw 'Uninstall failed' }
       - uses: actions/upload-artifact@v4

@@ -7,6 +7,8 @@ enum Hit {
     Settings,
     Back,
     Close,
+    Search,
+    Filter,
     ResetQuery,
     History,
     Pinned,
@@ -32,6 +34,8 @@ impl Hit {
             Self::Pause => Area(185, 8, 82, 36),
             Self::Settings | Self::Back => Area(273, 8, 86, 36),
             Self::Close => Area(367, 8, 36, 36),
+            Self::Search => Area(16, 62, 348, 36),
+            Self::Filter => Area(182, 101, 86, 33),
             Self::ResetQuery => Area(365, 63, 34, 34),
             Self::History => Area(16, 101, 80, 33),
             Self::Pinned => Area(100, 101, 76, 33),
@@ -99,7 +103,7 @@ impl View {
             if self.clear && inside(Clear) {
                 return Clear;
             }
-            for h in [History, Pinned] {
+            for h in [Search, Filter, History, Pinned] {
                 if inside(h) {
                     return h;
                 }
@@ -194,7 +198,7 @@ mod target_tests {
             ..Default::default()
         };
         assert_eq!(v.hit(120, 150), None);
-        assert_eq!(v.hit(120, 366), Setting(4));
+        assert_eq!(v.hit(120, 341), Setting(4));
         assert_eq!(v.hit(89, 77), None);
     }
     #[test]
