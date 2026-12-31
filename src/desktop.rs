@@ -236,7 +236,6 @@ struct App {
     confirm: bool,
     pointer: Pointer,
     visible_rows: usize,
-    fade: u32,
     search: SearchCache,
 }
 thread_local! {static STATE:RefCell<App>=RefCell::new(App::default());}
@@ -431,14 +430,6 @@ impl App {
             self.status = "";
         }
         match m {
-            WM_TIMER if k == 4 => {
-                self.fade = (self.fade + 1).min(4);
-                if self.fade == 4 || !self.pointer.hot.clickable() || IsWindowVisible(w) == 0 {
-                    KillTimer(w, 4);
-                }
-                self.redraw_hit(w, self.pointer.hot);
-                return;
-            }
             STORAGE_DONE => self.finish_io(w),
             WIN_V if self.p.v[5] == 0 => return,
             WM_HOTKEY if k == 1 => self.show(w),
@@ -575,6 +566,21 @@ impl Canvas {
             FillRect(self.0, &self.physical(x, y, width, height), brush);
         }
     }
+    fn rounded(&self, Area(x, y, width, height): Area, radius: i32, c: u32) {
+        if !self.visible(y, height) {
+            return;
+        }
+        unsafe {
+            let r = self.physical(x, y, width, height);
+            let old_brush = SelectObject(self.0, GetStockObject(DC_BRUSH));
+            let old_pen = SelectObject(self.0, GetStockObject(NULL_PEN));
+            SetDCBrushColor(self.0, color(c));
+            let d = px(radius * 2, self.5);
+            RoundRect(self.0, r.left, r.top, r.right, r.bottom, d, d);
+            SelectObject(self.0, old_pen);
+            SelectObject(self.0, old_brush);
+        }
+    }
     fn center(&self, area: Area, size: i32, c: u32, s: &str) {
         self.draw(area, size, c, s, DT_CENTER | DT_VCENTER);
     }
@@ -655,9 +661,21 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
                 });
             }
         }
+        WM_SIZE if k != SIZE_MINIMIZED as usize => {
+            let width = l as u16 as i32;
+            let height = (l >> 16) as u16 as i32;
+            if width > 0 && height > 0 {
+                let diameter = (width * 20 + WIDTH / 2) / WIDTH;
+                let region = CreateRoundRectRgn(0, 0, width + 1, height + 1, diameter, diameter);
+                // Windows takes ownership only on success.
+                if !region.is_null() && SetWindowRgn(w, region, 1) == 0 {
+                    DeleteObject(region);
+                }
+            }
+            return DefWindowProcW(w, m, k, l);
+        }
         WM_PAINT => paint(w),
         WM_SHOWWINDOW if k == 0 => {
-            KillTimer(w, 4);
             release_surface();
             return DefWindowProcW(w, m, k, l);
         }
@@ -892,6 +910,12 @@ fn panel_toggle_windows() {
             nil(),
         );
         assert!(!w.is_null());
+        let region = CreateRectRgn(0, 0, 0, 0);
+        assert!(!region.is_null());
+        assert_eq!(GetWindowRgn(w, region), COMPLEXREGION);
+        assert_eq!(PtInRegion(region, 0, 0), 0);
+        assert_ne!(PtInRegion(region, WIDTH / 2, HEIGHT / 2), 0);
+        DeleteObject(region);
         STATE.with(|s| s.borrow_mut().p.v[19] = 1);
         SendMessageW(w, WIN_V, 0, 0);
         assert_eq!(IsWindowVisible(w), 0);

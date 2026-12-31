@@ -2,9 +2,9 @@ const BG: u32 = 0x141619;
 const INK: u32 = 0x0b0c0e;
 const WHITE: u32 = 0xf3f4f3;
 const SUB: u32 = 0xadb1b7;
-const YELLOW: u32 = 0xfff700;
+const YELLOW: u32 = 0xffd633;
 const EDGE: u32 = 0x323539;
-const ACTIVE: u32 = 0x272a2d;
+const ACTIVE: u32 = 0x24292f;
 fn rows(a: &App, i: usize) -> (&'static str, &'static str, String) {
     let v = &a.p.v;
     let on = |b: bool| if b { "Aktif" } else { "Nonaktif" }.to_string();
@@ -143,16 +143,7 @@ fn rows(a: &App, i: usize) -> (&'static str, &'static str, String) {
 }
 fn layout(g: &Canvas, a: &App) {
     let hot = a.pointer.hot;
-    let fade = |color: u32| -> u32 {
-        let step = a.fade.min(4);
-        let channel =
-            |shift: u32| (((BG >> shift) & 255) * (4 - step) + ((color >> shift) & 255) * step) / 4;
-        channel(0) | (channel(8) << 8) | (channel(16) << 16)
-    };
-    let fill = |h: Hit, c: u32| {
-        let Area(x, y, w, d) = h.area(a.page);
-        g.rect(x, y, w, d, c)
-    };
+    let fill = |h: Hit, c: u32| g.rounded(h.area(a.page), 5, c);
     let button = |h: Hit, size: i32, text: &str, normal: u32| {
         let mut color = normal;
         if h == hot {
@@ -160,21 +151,20 @@ fn layout(g: &Canvas, a: &App) {
             let down = a.pointer.pressed == h;
             fill(
                 h,
-                fade(match (danger, down) {
+                match (danger, down) {
                     (true, true) => 0x903729,
                     (true, false) => 0x502a28,
                     (false, true) => 0x454842,
                     _ => 0x34383d,
-                }),
+                },
             );
             color = if danger { 0xffb39e } else { WHITE }
         }
         g.center(h.area(a.page), size, color, text);
     };
-    g.rect(0, 0, 416, 540, 0x414449);
-    g.rect(1, 1, 414, 538, BG);
-    if g.visible(1, 50) {
-        g.rect(1, 1, 414, 50, INK);
+    g.rect(0, 0, WIDTH, HEIGHT, BG);
+    if g.visible(0, 52) {
+        g.rect(0, 0, WIDTH, 52, INK);
         for i in 0..3 {
             for y in 0..14 {
                 g.rect(18 + 7 * i + (13 - y) / 3, 19 + y, 4, 1, YELLOW)
@@ -192,10 +182,16 @@ fn layout(g: &Canvas, a: &App) {
                 if a.paused { "Resume" } else { "Pause" },
                 if a.paused { YELLOW } else { WHITE },
             );
-            g.rect(269, 18, 1, 16, EDGE);
+
             button(Hit::Settings, 14, "Settings", WHITE)
         }
-        g.rect(362, 18, 1, 16, EDGE);
+        if !a.settings_open {
+            for col in 0..3 {
+                for row in 0..2 {
+                    g.rect(131 + col * 7, 22 + row * 6, 3, 3, 0x606771);
+                }
+            }
+        }
         button(Hit::Close, 20, "×", SUB);
     }
     if !g.visible(52, 488) {
@@ -208,8 +204,8 @@ fn layout(g: &Canvas, a: &App) {
         {
             let h = Hit::Tab(i);
             if i == a.page {
-                fill(h, YELLOW);
-                g.center(h.area(a.page), 14, INK, name)
+                fill(h, ACTIVE);
+                g.center(h.area(a.page), 14, YELLOW, name)
             } else {
                 button(h, 14, name, SUB)
             }
@@ -246,7 +242,7 @@ fn layout(g: &Canvas, a: &App) {
                         if a.pointer.pressed == hot {
                             0x404444
                         } else {
-                            fade(0x303438)
+                            0x303438
                         }
                     } else {
                         0x202225
@@ -280,11 +276,10 @@ fn layout(g: &Canvas, a: &App) {
             g.rect(19, y + height - 1, 378, 1, EDGE)
         }
     } else {
-        g.rect(16, 62, 384, 36, ACTIVE);
-        g.rect(16, 62, 3, 36, YELLOW);
+        g.rounded(Area(16, 62, 384, 36), 6, ACTIVE);
         g.text(29, 68, 19, 16, YELLOW, ">");
         if a.query.is_empty() {
-            g.text(50, 69, 285, 15, SUB, "Cari di riwayat");
+            g.text(50, 69, 285, 15, SUB, "Ketik untuk mencari…");
             g.text(
                 331,
                 72,
@@ -338,8 +333,8 @@ fn layout(g: &Canvas, a: &App) {
                 } else {
                     ("Riwayat kosong", "Salin teks atau gambar dengan Ctrl + C")
                 };
-                g.text(35, 259, 380, 21, WHITE, title);
-                g.text(35, 294, 388, 15, SUB, detail)
+                g.center(Area(16, 259, 384, 30), 21, WHITE, title);
+                g.center(Area(16, 294, 384, 24), 15, SUB, detail)
             }
             for (row, &i) in list.iter().skip(a.top).take(6).enumerate() {
                 let y = 136 + row as i32 * 60;
@@ -348,21 +343,19 @@ fn layout(g: &Canvas, a: &App) {
                 }
                 let c = &a.h.0[i];
                 let on = a.pos == a.top + row;
-                if hot.row() == Some(row) {
-                    g.rect(
-                        14,
-                        y,
-                        388,
-                        59,
-                        if hot == Hit::Paste(row) && a.pointer.pressed == hot {
-                            0x404344
-                        } else {
-                            fade(0x2a2e32)
-                        },
-                    )
+                let hover = hot.row() == Some(row);
+                if hover || on {
+                    let shade = if hover && hot == Hit::Paste(row) && a.pointer.pressed == hot {
+                        0x404344
+                    } else if hover {
+                        0x2b3038
+                    } else {
+                        0x1e2126
+                    };
+                    g.rounded(Area(14, y + 1, 388, 57), 6, shade);
                 }
                 if on {
-                    g.rect(14, y, 3, 59, YELLOW)
+                    g.rect(14, y + 14, 3, 32, YELLOW);
                 }
                 let hide = c.private && a.p.v[6] == 0;
                 let x = if c.format == 8 && a.p.v[22] == 0 {
@@ -412,7 +405,6 @@ fn layout(g: &Canvas, a: &App) {
                     if c.pin { YELLOW } else { SUB },
                 );
                 button(Hit::Delete(row), 18, "×", SUB);
-                g.rect(18, y + 59, 378, 1, EDGE)
             }
             if list.len() > 6 {
                 g.rect(
@@ -428,7 +420,7 @@ fn layout(g: &Canvas, a: &App) {
     if !g.visible(498, 41) {
         return;
     }
-    g.rect(1, 498, 414, 41, INK);
+    g.rect(0, 498, WIDTH, HEIGHT - 498, INK);
     let info = if a.job.is_some() {
         "Menyimpan…"
     } else if !a.status.is_empty() {

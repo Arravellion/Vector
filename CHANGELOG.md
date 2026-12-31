@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.5.0
+
+### Setup for Windows x64
+
+- Run **Relay-Setup-0.5.0-x64.exe** once, then open Relay from Start. You can delete the installer after setup.
+- Exit the old copy first (F2 → Tentang → Keluar dari Relay). Only pinned clips survive exit.
+- Setup keeps preferences and pins, updates an existing startup entry, and adds an uninstall option in Windows Settings.
+- The portable ZIP remains available. SHA256SUMS.txt covers both downloads.
+
+### Panel
+
+- Remove the outer border and scale the 10 px corner radius with display DPI.
+- Separate keyboard focus from hover with an amber marker and distinct row backgrounds.
+- Highlight controls immediately without a hover timer. Keep the draggable header and existing Win + V behavior.
+
 ## 0.4.0
 
 ### Clipboard and performance

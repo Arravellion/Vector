@@ -1,10 +1,12 @@
-# Relay 0.2.3
+# Relay for Windows
 
-A local clipboard manager for 64-bit Windows 10 and 11. It uses Rust and Win32/GDI and is based on the VaultClip functions by awmhathif (MIT). The dark panel uses a yellow accent (#FFF700), diagonal lines, and monospaced indexes. It does not require a background service, WebView, or .NET.
+A local clipboard manager for 64-bit Windows 10 and 11. It uses Rust and Win32/GDI and is based on the VaultClip functions by awmhathif (MIT). The dark panel uses a yellow accent (#FFD633), diagonal lines, and monospaced indexes. It does not require a background service, WebView, or .NET.
 
-## Updating from 0.1.0 through 0.2.2
+## Installation and updates
 
-Exit the old Relay with F2 → About → Exit Relay before replacing the executable. Pinned items from older versions are read directly from pins.bin. Regular history is lost when Relay exits. Choose a permanent folder before enabling startup. If you move the executable, turn off startup first, then enable it again from the new location.
+Exit the running copy with F2 → Tentang → Keluar dari Relay. Only pinned items survive exit. Run the x64 setup, then open Relay from Start. You can now delete the downloaded installer. Setup installs into `%LOCALAPPDATA%\Programs\Relay` and redirects an existing Relay startup entry. Windows Settings → Apps removes the program while keeping pins and preferences in `%LOCALAPPDATA%\RelayClip`.
+
+For portable use, extract the ZIP to a permanent folder. Disable startup before moving the portable executable, then re-enable it from its new location.
 
 ## Panel navigation
 

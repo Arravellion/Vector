@@ -13,21 +13,25 @@
 
 ## 01 // Quick start
 
-1. Open the [latest stable release](https://github.com/VFadhila97/Relay/releases/latest). Download the **win64 ZIP** and **SHA256SUMS.txt** under **Assets**.
-2. Verify the ZIP, extract it to a permanent folder, then run **Relay.exe**.
+1. Exit any running copy using **F2 → Tentang → Keluar dari Relay**. Only pinned items survive exit.
+2. Open the [latest stable release](https://github.com/VFadhila97/Relay/releases/latest). Download **Relay-Setup-…-x64.exe** and **SHA256SUMS.txt**. Verify the file, then run setup. Relay installs in `%LOCALAPPDATA%\Programs\Relay`. Launch it from Start and delete the downloaded installer. For portable use, extract the win64 ZIP to a permanent folder and keep it there.
 3. Copy text or an image. Switch to the destination app and open Relay with **Ctrl + Alt + V**.
 
 Relay runs in the background without a tray icon. Launch **Relay.exe** again to reopen the panel. To quit, choose **F2 → Tentang → Keluar dari Relay**.
 
 <details>
-<summary>Verify the portable ZIP in PowerShell</summary>
+<summary>Verify your download in PowerShell</summary>
 
 Run this in the folder containing both downloads.
 
 ```powershell
-$hash, $zip = (Get-Content .\SHA256SUMS.txt -Raw).Trim() -split '\s+', 2
-if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256 -ErrorAction Stop).Hash -ne $hash) {
-    throw 'Checksum mismatch. Download the ZIP again.'
+$file = Read-Host 'Downloaded filename (including extension)'
+$hash = Get-Content .\SHA256SUMS.txt | ForEach-Object {
+    $digest, $name = $_ -split '\s+', 2
+    if ($name -eq $file) { $digest }
+}
+if (!$hash -or (Get-FileHash -LiteralPath $file -Algorithm SHA256 -ErrorAction Stop).Hash -ne $hash) {
+    throw 'Missing or mismatched checksum.'
 }
 Write-Output 'SHA-256 verified'
 ```
@@ -66,7 +70,7 @@ cargo build --release --locked
 .\target\release\relay-clip.exe
 ```
 
-[GitHub Actions](.github/workflows/windows.yml) tests and builds Relay on Windows. Pushing a version tag such as `v1.2.3` publishes a portable ZIP and its SHA-256 checksum. Tags such as `v1.2.3-rc.1` publish prereleases.
+[GitHub Actions](.github/workflows/windows.yml) tests and builds Relay on Windows. Pushing a version tag such as `v1.2.3` publishes a per-user installer, portable ZIP and SHA-256 checksums. Tags such as `v1.2.3-rc.1` publish prereleases.
 
 ---
 

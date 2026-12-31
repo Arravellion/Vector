@@ -41,21 +41,16 @@ impl App {
     }
     unsafe fn hover(&mut self, w: HWND, h: Hit) {
         if self.pointer.hot != h {
+            let dpi = client_scale(w);
             let r = RECT {
                 left: 0,
-                top: px(498, client_scale(w)),
-                right: px(WIDTH, client_scale(w)),
-                bottom: px(HEIGHT, client_scale(w)),
+                top: px(498, dpi),
+                right: px(WIDTH, dpi),
+                bottom: px(HEIGHT, dpi),
             };
             InvalidateRect(w, &r, 0);
             self.redraw_hit(w, self.pointer.hot);
             self.pointer.hot = h;
-            KillTimer(w, 4);
-            self.fade = 4;
-            if h.clickable() && SetTimer(w, 4, 16, None) != 0 {
-                self.fade = 1;
-            }
-
             self.redraw_hit(w, h)
         }
     }
@@ -106,8 +101,6 @@ impl App {
         }
         if m == WM_LBUTTONDOWN {
             if h.clickable() {
-                self.fade = 4;
-                KillTimer(w, 4);
                 self.pointer.pressed = h;
                 SetCapture(w);
                 self.redraw_hit(w, h)

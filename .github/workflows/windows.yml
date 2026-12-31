@@ -73,14 +73,36 @@ jobs:
           } finally {
             if (!$p.HasExited) { $p.Kill() }
           }
+      - name: Build and test per-user installer
+        shell: pwsh
+        run: |
+          $compiler = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
+          if (!(Test-Path $compiler)) {
+            choco install nsis --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'NSIS installation failed' }
+          }
+          $version = (Get-Content Cargo.toml | Select-String '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          New-Item -ItemType Directory release -Force | Out-Null
+          & $compiler /V2 "/DVERSION=$version" installer\Relay.nsi
+          if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed' }
+          $setup = (Resolve-Path "release/Relay-Setup-$version-x64.exe").Path
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\Relay'
+          $link = Join-Path ([Environment]::GetFolderPath('Programs')) 'Relay.lnk'
+          $p = Start-Process $setup -ArgumentList '/S' -Wait -PassThru
+          if ($p.ExitCode -ne 0 -or !(Test-Path $link)) { throw 'Missing Start menu shortcut or setup failed' }
+          if ((Get-FileHash "$dir\Relay.exe").Hash -ne (Get-FileHash dist/Relay.exe).Hash) { throw 'Installed executable mismatch' }
+          $u = Start-Process "$dir\Uninstall.exe" -ArgumentList '/S' -PassThru -Wait
+          if ($u.ExitCode -ne 0 -or (Test-Path "$dir\Relay.exe") -or (Test-Path $link)) { throw 'Uninstall failed' }
       - uses: actions/upload-artifact@v4
         if: github.event_name != 'push' || github.ref_type != 'tag'
         with:
           name: Relay-win64
-          path: dist/
+          path: |
+            dist/
+            release/*.exe
           if-no-files-found: error
 
-      - name: Package portable ZIP and SHA-256
+      - name: Package portable ZIP and checksum both downloads
         if: github.event_name == 'push' && github.ref_type == 'tag'
         shell: python
         env:
@@ -103,8 +125,10 @@ jobs:
               expected = z.read("SHA256SUMS").decode("ascii").split()[0]
               if hashlib.sha256(z.read("Relay.exe")).hexdigest() != expected:
                   raise SystemExit("Relay.exe checksum mismatch")
-          digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-          (out / "SHA256SUMS.txt").write_text(f"{digest}  {archive.name}\n", encoding="ascii", newline="\n")
+          setup = out / f"Relay-Setup-{os.environ['TAG'].removeprefix('v')}-x64.exe"
+          with (out / "SHA256SUMS.txt").open("w", encoding="ascii", newline="\n") as checks:
+              for file in (archive, setup):
+                  print(hashlib.sha256(file.read_bytes()).hexdigest(), file.name, sep="  ", file=checks)
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'push' && github.ref_type == 'tag'
         with:
@@ -139,4 +163,4 @@ jobs:
           fi
           test -s notes.md
           gh release create "$TAG" --verify-tag --generate-notes --notes "$(cat notes.md)" --title "Relay $TAG" \
-            "${flags[@]}" "Relay-$TAG-win64.zip" SHA256SUMS.txt
+            "${flags[@]}" "Relay-$TAG-win64.zip" "Relay-Setup-${TAG#v}-x64.exe" SHA256SUMS.txt
