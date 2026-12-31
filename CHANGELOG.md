@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.0
+
+### Clipboard and performance
+
+- Queue captured clips during pin saves, backups and restores. The queue follows the history count and byte limits, dropping the oldest pending clips first.
+- Reuse duplicate payloads and narrow search results as you type.
+- Reload app exclusions only when file metadata changes. Keep the last valid list on read errors.
+
+### Windows integration
+
+- Leave an already held V key with Windows when enabling Win + V. Test repeat, release, failed delivery and injected paste handling.
+- Embed the multi-size Relay icon in the executable and window class.
+
 ## 0.3.0
 
 ### Clipboard and shortcuts

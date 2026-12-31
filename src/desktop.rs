@@ -215,13 +215,13 @@ const OPEN_SETTINGS: u32 = WM_APP + 5;
 struct App {
     p: Prefs,
     job: Option<DiskJob>,
-    deferred: bool,
+    inbox: Inbox,
     settings_open: bool,
     page: usize,
     cursor: usize,
     ask: Option<usize>,
     ram: usize,
-    excluded: Vec<String>,
+    excluded: Exclusions,
     h: History,
     query: Vec<u16>,
     only: bool,
@@ -278,7 +278,7 @@ impl App {
         self.confirm = false;
         self.pointer = Pointer::default();
         self.settings(false);
-        self.excluded = exclusions();
+        self.excluded.refresh();
         self.ram = memory();
         self.expiry(w);
         self.place(w);
@@ -365,6 +365,38 @@ impl App {
         }
         self.expiry(w)
     }
+    unsafe fn receive(&mut self, w: HWND, clips: impl Iterator<Item = Clip>) {
+        let selected = if IsWindowVisible(w) != 0 {
+            self.list()
+                .get(self.pos)
+                .map(|&i| Arc::clone(&self.h.0[i].data))
+        } else {
+            None
+        };
+        let mut changed = false;
+        for c in clips {
+            if self.h.insert_clip(c, &self.p) {
+                changed = true;
+            } else {
+                self.status = "Sematan penuh";
+            }
+        }
+        if changed {
+            self.search.valid = false;
+            if self.p.v[3] == 1 {
+                MessageBeep(0);
+            }
+        }
+        self.expiry(w);
+        if let Some(data) = selected {
+            self.pos = self
+                .list()
+                .iter()
+                .position(|&i| Arc::ptr_eq(&self.h.0[i].data, &data))
+                .unwrap_or(0);
+            self.clamp();
+        }
+    }
     unsafe fn event(&mut self, w: HWND, m: u32, k: usize, l: isize) {
         if matches!(
             m,
@@ -433,55 +465,15 @@ impl App {
                 if self.paused || GetClipboardSequenceNumber() == self.own {
                     return;
                 }
-                if self.job.is_some() {
-                    self.deferred = true;
-                    return;
-                }
-                match capture(w, &self.p, &self.excluded) {
+                match capture(w, &self.p, &self.excluded.names) {
+                    Ok(Some(c)) if self.job.is_some() => {
+                        self.inbox.push(c, &self.p);
+                        return;
+                    }
                     Ok(Some(c)) => {
-                        let selected = self
-                            .list()
-                            .get(self.pos)
-                            .map(|&i| Arc::as_ptr(&self.h.0[i].data));
-                        let duplicate = self
-                            .h
-                            .0
-                            .iter()
-                            .position(|item| item.data == c.data && item.format == c.format);
-                        let was_selected =
-                            duplicate.is_some() && duplicate == self.list().get(self.pos).copied();
-                        let has_space = self
-                            .h
-                            .0
-                            .iter()
-                            .filter(|clip| clip.pin && clip.data != c.data)
-                            .map(|clip| clip.data.len())
-                            .sum::<usize>()
-                            + c.data.len()
-                            <= self.p.limit();
-                        let room = self.h.0.iter().filter(|clip| clip.pin).count() < self.p.count()
-                            || duplicate.is_some_and(|i| self.h.0[i].pin);
-                        if !room || !has_space || !self.h.add(c) {
-                            self.status = "Sematan penuh"
-                        } else {
-                            self.h.fit(&self.p);
-                            self.search.valid = false;
-                            self.expiry(w);
-                            if self.p.v[3] == 1 {
-                                MessageBeep(0);
-                            }
-                            if IsWindowVisible(w) == 0 {
-                                return;
-                            }
-                            self.pos = if was_selected {
-                                0
-                            } else {
-                                self.list()
-                                    .iter()
-                                    .position(|&i| Some(Arc::as_ptr(&self.h.0[i].data)) == selected)
-                                    .unwrap_or(0)
-                            };
-                            self.clamp()
+                        self.receive(w, std::iter::once(c));
+                        if IsWindowVisible(w) == 0 {
+                            return;
                         }
                     }
                     Err(_) if self.retry > 0 => {
@@ -707,7 +699,7 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
         WM_ACTIVATE => {
             STATE.with(|s| {
                 if let Ok(mut a) = s.try_borrow_mut() {
-                    a.excluded = exclusions();
+                    a.excluded.refresh();
                     a.ram = memory();
                 }
             });
@@ -807,13 +799,14 @@ pub unsafe fn run() {
         let mut a = s.borrow_mut();
         a.h = h;
         a.p = prefs;
-        a.excluded = exclusions();
+        a.excluded.refresh();
         a.paused = a.p.v[4] == 1;
     });
     let instance = GetModuleHandleW(nil());
     let mut wc: WNDCLASSW = zeroed();
     wc.lpfnWndProc = Some(proc);
     wc.hInstance = instance;
+    wc.hIcon = LoadIconW(instance, 101usize as *const u16);
     wc.lpszClassName = id;
     wc.hCursor = LoadCursorW(nil(), IDC_ARROW);
     wc.style = CS_DROPSHADOW;
@@ -881,6 +874,7 @@ fn panel_toggle_windows() {
         let mut wc: WNDCLASSW = zeroed();
         wc.lpfnWndProc = Some(proc);
         wc.hInstance = GetModuleHandleW(nil());
+        assert!(!LoadIconW(wc.hInstance, 101usize as *const u16).is_null());
         wc.lpszClassName = w!("Relay.TestPanel.v3");
         assert_ne!(RegisterClassW(&wc), 0);
         let w = CreateWindowExW(
@@ -911,6 +905,9 @@ fn panel_toggle_windows() {
             assert_eq!(IsWindowVisible(w), 0);
             assert!(SURFACE.with(|s| s.borrow().is_none()));
         }
+        STATE.with(|s| s.borrow_mut().p.v[5] = 0);
+        SendMessageW(w, WIN_V, 0, 0);
+        assert_eq!(IsWindowVisible(w), 0);
         DestroyWindow(w);
         UnregisterClassW(wc.lpszClassName, wc.hInstance);
     }

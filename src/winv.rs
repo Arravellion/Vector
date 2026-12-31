@@ -13,6 +13,13 @@ enum Route {
     Suppress,
 }
 impl VState {
+    fn at_install(held: bool) -> Self {
+        if held {
+            Self::Normal
+        } else {
+            Self::Idle
+        }
+    }
     fn delivery(queued: bool) -> (Self, bool) {
         if queued {
             (Self::Captured, true)
@@ -94,4 +101,28 @@ fn winv_delivery_chooses_one_panel() {
         assert_eq!(state.route(false, false, false, false), route);
         assert_eq!(state, VState::Idle);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn held_v_at_enable_and_failed_dispatch_do_not_steal_repeats() {
+    for mut state in [VState::at_install(true), VState::delivery(false).0] {
+        assert_eq!(state.route(true, true, false, false), Route::Pass);
+        assert_eq!(state.route(false, true, false, false), Route::Pass);
+        assert_eq!(state.route(true, true, false, false), Route::Open);
+        assert_eq!(state.route(false, false, true, false), Route::Suppress);
+        assert_eq!(state.route(true, false, false, false), Route::Pass);
+    }
+}
+#[cfg(test)]
+#[test]
+fn win_v_interleaved_with_injected_paste_opens_once() {
+    let mut s = VState::at_install(false);
+    assert_eq!(s.route(true, true, false, false), Route::Open);
+    for press in [true, false] {
+        assert_eq!(s.route(press, true, true, true), Route::Pass);
+    }
+    assert_eq!(s.route(true, true, false, false), Route::Suppress);
+    assert_eq!(s.route(false, true, false, false), Route::Suppress);
+    assert_eq!(s.route(true, true, true, false), Route::Pass);
 }

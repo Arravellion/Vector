@@ -74,6 +74,7 @@ pub(super) unsafe fn apply(hwnd: HWND, enabled: bool) -> bool {
         .stack_size(256 * 1024)
         .spawn(move || {
             DEST.set(dest as HWND);
+            KEY.set(VState::at_install(down(VK_V)));
             let mut msg = zeroed();
             PeekMessageW(&mut msg, nil(), 0, 0, PM_NOREMOVE);
             let hook =

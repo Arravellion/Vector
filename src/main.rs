@@ -86,51 +86,58 @@ impl Clip {
         })
     }
 }
+#[derive(Default)]
+struct Inbox(std::collections::VecDeque<Clip>);
+impl Inbox {
+    fn push(&mut self, clip: Clip, p: &Prefs) {
+        if clip.data.len() > p.single() {
+            return;
+        }
+        let mut bytes = self.0.iter().map(|c| c.data.len()).sum::<usize>() + clip.data.len();
+        while self.0.len() >= p.count() || bytes > p.limit() {
+            let Some(old) = self.0.pop_front() else {
+                return;
+            };
+            bytes -= old.data.len();
+        }
+        self.0.push_back(clip);
+    }
+}
 #[derive(Clone, Default)]
 struct History(Vec<Clip>);
 impl History {
     fn clear_unpinned(&mut self) {
         self.0.retain(|c| c.pin)
     }
-    fn add(&mut self, mut clip: Clip) -> bool {
-        if let Some(i) = self
+    #[cfg(test)]
+    fn add(&mut self, clip: Clip) -> bool {
+        self.insert_clip(clip, &Prefs::default())
+    }
+    fn insert_clip(&mut self, mut clip: Clip, p: &Prefs) -> bool {
+        let duplicate = self
             .0
             .iter()
-            .position(|c| c.format == clip.format && c.data == clip.data)
-        {
-            clip.pin = self.0.remove(i).pin
+            .position(|c| c.format == clip.format && c.data == clip.data);
+        let mut slots = 1;
+        let mut bytes = clip.data.len();
+        for (i, c) in self.0.iter().enumerate() {
+            if c.pin && Some(i) != duplicate {
+                slots += 1;
+                bytes += c.data.len();
+            }
         }
-        let mut bytes = clip.data.len() + self.0.iter().map(|c| c.data.len()).sum::<usize>();
-        if self
-            .0
-            .iter()
-            .filter(|c| c.pin)
-            .map(|c| c.data.len())
-            .sum::<usize>()
-            + clip.data.len()
-            > LIMIT
-        {
+        if slots > p.count() || bytes > p.limit() {
             return false;
         }
-        while bytes > LIMIT || self.0.len() >= COUNT {
-            let Some(i) = self.0.iter().rposition(|c| !c.pin) else {
-                return false;
-            };
-            bytes -= self.0.remove(i).data.len()
+        if let Some(i) = duplicate {
+            let old = self.0.remove(i);
+            clip.pin = old.pin;
+            clip.data = old.data;
+            clip.label = old.label;
         }
         self.0.insert(0, clip);
+        self.fit(p);
         true
-    }
-    fn visible(&self, q: &str, only: bool) -> Vec<usize> {
-        let q = q.to_lowercase();
-        self.0
-            .iter()
-            .enumerate()
-            .filter(|(_, c)| {
-                (!only || c.pin) && (q.is_empty() || c.label.to_lowercase().contains(&q))
-            })
-            .map(|(i, _)| i)
-            .collect()
     }
     fn encode(&self) -> Option<Vec<u8>> {
         let mut b = b"RLY1".to_vec();
@@ -161,6 +168,72 @@ impl History {
 }
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn bounded_inbox_keeps_newest_in_order() {
+        let mut p = Prefs::default();
+        p.v[12] = 1;
+        p.v[13] = 1;
+        let mut queue = Inbox::default();
+        for i in 0..15 {
+            queue.push(clip(&i.to_string()), &p);
+        }
+        assert_eq!(queue.0.len(), 10);
+        assert_eq!(&*queue.0[0].label, "5");
+        let mut h = History::default();
+        for c in queue.0.drain(..) {
+            assert!(h.insert_clip(c, &p));
+        }
+        assert_eq!(&*h.0[0].label, "14");
+        for s in ["a", "b", "c"] {
+            let mut c = clip(s);
+            c.data = Arc::new(Payload::new(vec![0; 2 * MB]));
+            queue.push(c, &p);
+        }
+        assert_eq!(queue.0.len(), 2);
+        assert_eq!(&*queue.0[0].label, "b");
+    }
+    #[test]
+    fn duplicate_preserves_pin_and_buffer_at_capacity() {
+        let mut p = Prefs::default();
+        p.v[12] = 1;
+        let mut h = History::default();
+        for i in 0..p.count() {
+            let mut c = clip(&i.to_string());
+            c.pin = true;
+            assert!(h.insert_clip(c, &p));
+        }
+        let data = h.0[9].data.clone();
+        assert!(!h.insert_clip(clip("other"), &p));
+        assert!(h.insert_clip(clip("0"), &p));
+        assert!(Arc::ptr_eq(&h.0[0].data, &data) && h.0[0].pin);
+    }
+    #[test]
+    fn incremental_search_backspace_mask_and_surrogates() {
+        let mut cache = SearchCache::default();
+        let mut h = History(vec![
+            clip("Alpha"),
+            clip("ALTO"),
+            clip("Á🦀"),
+            clip("Alpha private"),
+        ]);
+        h.0[3].private = true;
+        for (q, expected) in [
+            ("a", vec![0, 1]),
+            ("alP", vec![0]),
+            ("al", vec![0, 1]),
+            ("á", vec![2]),
+            ("á🦀", vec![2]),
+        ] {
+            cache.refresh(&h, &q.encode_utf16().collect::<Vec<_>>(), false, true);
+            assert_eq!(cache.result, expected);
+        }
+        cache.refresh(&h, &[0xd83e], false, true);
+        assert!(cache.result.is_empty());
+        cache.refresh(&h, &[0xd83e, 0xdd80], false, true);
+        assert_eq!(cache.result, [2]);
+        cache.refresh(&h, &[97], false, false);
+        assert_eq!(cache.result, [0, 1, 3]);
+    }
     use super::*;
     fn clip(s: &str) -> Clip {
         Clip::new(
@@ -194,7 +267,9 @@ mod tests {
         h.add(clip("private"));
         let b = h.encode().unwrap();
         assert_eq!(History::decode(&b).unwrap().encode().unwrap(), b);
-        assert_eq!(h.visible("ábc", true), [1]);
+        let mut search = SearchCache::default();
+        search.refresh(&h, &"ábc".encode_utf16().collect::<Vec<_>>(), true, false);
+        assert_eq!(search.result, [1]);
         assert!(History::decode(&b[..b.len() - 1]).is_none())
     }
     #[test]

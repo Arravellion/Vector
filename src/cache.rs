@@ -2,6 +2,7 @@ use std::sync::{Arc, Weak};
 #[derive(Default)]
 struct SearchCache {
     key: Vec<u16>,
+    folded: String,
     flags: (bool, bool),
     valid: bool,
     result: Vec<usize>,
@@ -11,15 +12,37 @@ impl SearchCache {
         if self.valid && self.key == query && self.flags == (only, mask) {
             return;
         }
+        let folded = String::from_utf16_lossy(query).to_lowercase();
+        let narrow = self.valid && self.flags == (only, mask) && folded.starts_with(&self.folded);
+        if !narrow {
+            self.result.clear();
+            self.result.extend(0..h.0.len());
+        }
+        self.result.retain(|&i| {
+            let c = &h.0[i];
+            (!only || c.pin)
+                && (folded.is_empty() || (!(mask && c.private) && matches_label(&c.label, &folded)))
+        });
+        self.folded = folded;
         self.key.clear();
         self.key.extend_from_slice(query);
         self.flags = (only, mask);
-        self.result = h.visible(&String::from_utf16_lossy(query), only);
-        if mask && !query.is_empty() {
-            self.result.retain(|&i| !h.0[i].private)
-        }
         self.valid = true;
     }
+}
+fn matches_label(label: &str, q: &str) -> bool {
+    if q.is_empty() {
+        return true;
+    }
+    if label.is_ascii() {
+        let needle = q.as_bytes();
+        return q.is_ascii()
+            && label
+                .as_bytes()
+                .windows(needle.len())
+                .any(|w| w[0].to_ascii_lowercase() == needle[0] && w.eq_ignore_ascii_case(needle));
+    }
+    label.to_lowercase().contains(q)
 }
 // Weak keys keep a removed clipboard payload from being retained by a preview.
 struct Mini {

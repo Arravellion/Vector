@@ -67,9 +67,8 @@ impl App {
         } else {
             self.status = "Gagal · Periksa file dan batas data"
         }
-        self.expiry(w);
-        if std::mem::take(&mut self.deferred) {
-            PostMessageW(w, WM_CLIPBOARDUPDATE, 0, 0);
-        }
+        self.clamp();
+        let queued = std::mem::take(&mut self.inbox.0);
+        self.receive(w, queued.into_iter());
     }
 }

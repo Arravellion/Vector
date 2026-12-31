@@ -9,14 +9,40 @@ fn persist(p: &Prefs) -> Option<()> {
     fs::write(&tmp, p.bytes()).ok()?;
     fs::rename(tmp, f).ok()
 }
-fn exclusions() -> Vec<String> {
-    auxiliary("exclude.txt")
-        .and_then(|p| fs::read_to_string(p).ok())
-        .unwrap_or_default()
-        .lines()
-        .map(|s| s.trim_start_matches('\u{feff}').trim().to_lowercase())
-        .filter(|s| !s.is_empty() && !s.starts_with('#'))
-        .collect()
+#[derive(Default)]
+struct Exclusions {
+    stamp: Option<(std::time::SystemTime, u64)>,
+    names: Vec<String>,
+}
+impl Exclusions {
+    fn refresh(&mut self) {
+        if let Some(path) = auxiliary("exclude.txt") {
+            self.reload(&path);
+        }
+    }
+    fn reload(&mut self, path: &std::path::Path) {
+        let meta = match fs::metadata(path) {
+            Ok(m) => m,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                *self = Self::default();
+                return;
+            }
+            Err(_) => return,
+        };
+        let stamp = meta.modified().ok().map(|t| (t, meta.len()));
+        if stamp.is_some() && self.stamp == stamp {
+            return;
+        }
+        let Ok(text) = fs::read_to_string(path) else {
+            return;
+        };
+        self.names = text
+            .lines()
+            .map(|s| s.trim_start_matches('\u{feff}').trim().to_lowercase())
+            .filter(|s| !s.is_empty() && !s.starts_with('#'))
+            .collect();
+        self.stamp = stamp;
+    }
 }
 unsafe fn startup(on: bool) -> Option<()> {
     let exe = std::env::current_exe().ok()?;
@@ -369,4 +395,24 @@ impl App {
         }
         InvalidateRect(w, nil(), 0);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn exclusion_cache_handles_edit_read_error_and_removal() {
+    let file = std::env::temp_dir().join(format!("relay-{}-exclusions.txt", std::process::id()));
+    let mut cache = Exclusions::default();
+    fs::write(&file, "# relay\nAPP.exe").unwrap();
+    cache.reload(&file);
+    assert_eq!(cache.names, ["app.exe"]);
+    cache.reload(&file);
+    fs::write(&file, [0xff]).unwrap();
+    cache.reload(&file);
+    assert_eq!(cache.names, ["app.exe"]);
+    fs::write(&file, "second.exe").unwrap();
+    cache.reload(&file);
+    assert_eq!(cache.names, ["second.exe"]);
+    fs::remove_file(&file).unwrap();
+    cache.reload(&file);
+    assert!(cache.names.is_empty());
 }
