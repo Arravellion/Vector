@@ -1,10 +1,10 @@
 const BG: u32 = 0x141619;
 const INK: u32 = 0x0b0c0e;
-const WHITE: u32 = 0xf3f4f3;
-const SUB: u32 = 0xadb1b7;
-const YELLOW: u32 = 0xffd633;
+const WHITE: u32 = 0xe8edf2;
+const SUB: u32 = 0xaeb7c2;
+const ACCENT: u32 = 0xff7733;
 const EDGE: u32 = 0x323539;
-const ACTIVE: u32 = 0x24292f;
+const ACTIVE: u32 = 0x202328;
 fn rows(a: &App, i: usize) -> (&'static str, &'static str, String) {
     let tr = |en, id| a.p.tr(en, id);
     let v = &a.p.v;
@@ -193,13 +193,13 @@ fn rows(a: &App, i: usize) -> (&'static str, &'static str, String) {
             tr("Center", "Tengahkan").into(),
         ),
         24 => (
-            "Relay",
+            "VECTOR",
             "Rust  /  Win32  /  x64",
             concat!("v", env!("CARGO_PKG_VERSION")).into(),
         ),
         25 => (
             tr("Win + V route", "Jalur Win + V"),
-            tr("F6  Reconnect", "F6  Sambungkan ulang"),
+            shortcut::diagnostic(a.p.indonesian),
             if let Some(ms) = a.open_ms {
                 format!("{}  /  {} ms", shortcut::mode(), ms)
             } else {
@@ -258,10 +258,106 @@ fn rows(a: &App, i: usize) -> (&'static str, &'static str, String) {
             tr("Open  ↗", "Buka  ↗").into(),
         ),
         _ => (
-            tr("Quit Relay", "Keluar dari Relay"),
+            tr("Quit VECTOR", "Keluar dari VECTOR"),
             tr("Clear temporary history", "Hapus riwayat sementara"),
             tr("Quit", "Keluar").into(),
         ),
+    }
+}
+// Stencil wordmark in 110 x 15 design units. The sixth polygon cuts out the O.
+fn wordmark(g: &Canvas) {
+    const GLYPHS: &[&[(i32, i32)]] = &[
+        &[(0, 0), (5, 0), (9, 9), (13, 0), (18, 0), (11, 15), (7, 15)],
+        &[
+            (19, 0),
+            (35, 0),
+            (32, 4),
+            (23, 4),
+            (23, 6),
+            (32, 6),
+            (30, 9),
+            (23, 9),
+            (23, 11),
+            (34, 11),
+            (34, 15),
+            (19, 15),
+        ],
+        &[
+            (39, 0),
+            (53, 0),
+            (50, 4),
+            (41, 4),
+            (40, 5),
+            (40, 10),
+            (41, 11),
+            (51, 11),
+            (54, 15),
+            (39, 15),
+            (35, 11),
+            (35, 4),
+        ],
+        &[
+            (54, 0),
+            (72, 0),
+            (69, 4),
+            (64, 4),
+            (64, 15),
+            (59, 15),
+            (59, 4),
+            (52, 4),
+        ],
+        &[
+            (75, 0),
+            (86, 0),
+            (89, 3),
+            (89, 12),
+            (86, 15),
+            (75, 15),
+            (72, 12),
+            (72, 3),
+        ],
+        &[
+            (77, 4),
+            (84, 4),
+            (85, 5),
+            (85, 10),
+            (84, 11),
+            (77, 11),
+            (76, 10),
+            (76, 5),
+        ],
+        &[
+            (91, 0),
+            (104, 0),
+            (108, 4),
+            (108, 8),
+            (105, 10),
+            (110, 15),
+            (103, 15),
+            (98, 9),
+            (103, 7),
+            (103, 4),
+            (96, 4),
+            (96, 15),
+            (91, 15),
+        ],
+    ];
+    unsafe {
+        let brush = SelectObject(g.0, GetStockObject(DC_BRUSH));
+        let pen = SelectObject(g.0, GetStockObject(NULL_PEN));
+        let mut points = [POINT { x: 0, y: 0 }; 16];
+        for (i, glyph) in GLYPHS.iter().enumerate() {
+            for (p, &(x, y)) in points.iter_mut().zip(glyph.iter()) {
+                *p = POINT {
+                    x: px(54 + x, g.5),
+                    y: px(18 + y, g.5),
+                };
+            }
+            SetDCBrushColor(g.0, color(if i == 5 { INK } else { WHITE }));
+            Polygon(g.0, points.as_ptr(), glyph.len() as i32);
+        }
+        SelectObject(g.0, pen);
+        SelectObject(g.0, brush);
     }
 }
 fn layout(g: &Canvas, a: &App) {
@@ -294,7 +390,7 @@ fn layout(g: &Canvas, a: &App) {
         g.center(
             Area(16, 214, 384, 36),
             21,
-            YELLOW,
+            ACCENT,
             tr("Privacy mode", "Mode privasi"),
         );
         g.center(
@@ -320,7 +416,7 @@ fn layout(g: &Canvas, a: &App) {
             17,
             380,
             18,
-            YELLOW,
+            ACCENT,
             tr("Edit before paste", "Edit sebelum tempel"),
         );
         g.rounded(Area(15, 66, 386, 418), 6, ACTIVE);
@@ -339,7 +435,7 @@ fn layout(g: &Canvas, a: &App) {
         if let Some(&i) = a.list().get(a.pos) {
             let c = &a.h.0[i];
             g.rect(0, 0, WIDTH, 52, INK);
-            g.text(20, 14, 370, 18, YELLOW, tr("Quick preview", "Pratinjau"));
+            g.text(20, 14, 370, 18, ACCENT, tr("Quick preview", "Pratinjau"));
             let mut video = false;
             if let Some(paths) = c.paths() {
                 video = playable(&paths[0]) && a.p.v[22] == 0;
@@ -378,38 +474,37 @@ fn layout(g: &Canvas, a: &App) {
     }
     if g.visible(0, 52) {
         g.rect(0, 0, WIDTH, 52, INK);
-        for i in 0..3 {
-            for y in 0..14 {
-                g.rect(18 + 7 * i + (13 - y) / 3, 19 + y, 4, 1, YELLOW)
-            }
+        unsafe {
+            let icon = LoadIconW(GetModuleHandleW(nil()), 101usize as *const u16);
+            let r = g.physical(16, 10, 32, 32);
+            DrawIconEx(
+                g.0,
+                r.left,
+                r.top,
+                icon,
+                r.right - r.left,
+                r.bottom - r.top,
+                0,
+                nil(),
+                DI_NORMAL,
+            );
         }
-        g.center(Area(45, 1, 68, 50), 19, WHITE, "RELAY");
+        wordmark(g);
+        g.rect(0, 51, WIDTH, 1, EDGE);
         if a.settings_open {
-            g.rect(125, 18, 1, 16, EDGE);
-            g.center(Area(132, 1, 70, 50), 14, SUB, tr("Settings", "Setelan"));
+            g.rect(176, 18, 1, 16, EDGE);
+            g.center(Area(182, 1, 86, 50), 14, SUB, tr("Settings", "Setelan"));
             button(Hit::Back, 14, tr("‹  Back", "‹  Kembali"), WHITE);
         } else {
             button(
                 Hit::Pause,
-                14,
-                if a.paused {
-                    tr("Resume", "Lanjut")
-                } else {
-                    tr("Pause", "Jeda")
-                },
-                if a.paused { YELLOW } else { WHITE },
+                17,
+                if a.paused { "" } else { "" },
+                if a.paused { ACCENT } else { WHITE },
             );
-
-            button(Hit::Settings, 14, tr("Settings", "Setelan"), WHITE)
+            button(Hit::Settings, 17, "", WHITE);
         }
-        if !a.settings_open {
-            for col in 0..3 {
-                for row in 0..2 {
-                    g.rect(131 + col * 7, 22 + row * 6, 3, 3, 0x606771);
-                }
-            }
-        }
-        button(Hit::Close, 20, "×", SUB);
+        button(Hit::Close, 17, "", SUB);
     }
     if !g.visible(52, 488) {
         return;
@@ -428,7 +523,7 @@ fn layout(g: &Canvas, a: &App) {
             let h = Hit::Tab(i);
             if i == a.page {
                 fill(h, ACTIVE);
-                g.center(h.area(a.page), 14, YELLOW, name)
+                g.center(h.area(a.page), 14, ACCENT, name)
             } else {
                 button(h, 14, name, SUB)
             }
@@ -482,7 +577,7 @@ fn layout(g: &Canvas, a: &App) {
                 )
             }
             if on && !passive {
-                g.rect(14, y, 3, height - 1, YELLOW)
+                g.rect(14, y, 3, height - 1, ACCENT)
             }
             g.text(22, mid + 8, 218, 15, WHITE, title);
             g.text(22, mid + 29, 218, 13, SUB, desc);
@@ -497,7 +592,7 @@ fn layout(g: &Canvas, a: &App) {
             } else if warning {
                 0xff997d
             } else {
-                YELLOW
+                ACCENT
             };
             let right = if passive { 391 } else { 366 };
             g.right(right, mid + 19, col, value);
@@ -505,7 +600,7 @@ fn layout(g: &Canvas, a: &App) {
                 g.center(
                     Area(368, y, 34, height - 1),
                     18,
-                    if hovered { YELLOW } else { SUB },
+                    if hovered { ACCENT } else { SUB },
                     "›",
                 )
             }
@@ -517,7 +612,7 @@ fn layout(g: &Canvas, a: &App) {
             Area(16, 62, 384, 36),
             6,
             if focus {
-                YELLOW
+                ACCENT
             } else if hot == Hit::Search {
                 0x80868f
             } else {
@@ -533,39 +628,26 @@ fn layout(g: &Canvas, a: &App) {
                 ACTIVE
             },
         );
-        g.text(26, 69, 17, 15, YELLOW, ">");
+        g.center(Area(20, 62, 26, 36), 17, SUB, "");
         if !focus {
             if a.query.is_empty() {
-                g.text(
-                    43,
-                    69,
-                    261,
-                    15,
-                    SUB,
-                    tr("Search clips   Ctrl+F", "Cari salinan   Ctrl+F"),
-                );
+                g.text(47, 69, 261, 15, SUB, tr("Search history", "Cari riwayat"));
             } else {
-                g.text(43, 69, 310, 15, WHITE, &String::from_utf16_lossy(&a.query));
+                g.text(47, 69, 306, 15, WHITE, &String::from_utf16_lossy(&a.query));
             }
         }
         if !a.query.is_empty() {
             button(Hit::ResetQuery, 18, "×", SUB)
         } else if !focus {
-            g.text(
-                327,
-                72,
-                67,
-                12,
-                SUB,
-                &format!("{:02} / {:02}", a.h.0.len(), a.p.count()),
-            )
+            g.rounded(Area(337, 69, 54, 22), 4, EDGE);
+            g.center(Area(337, 69, 54, 22), 12, WHITE, "Ctrl F");
         }
         button(
             Hit::Filter,
             14,
             "Filter  ▾",
             if a.query.first() == Some(&35) {
-                YELLOW
+                ACCENT
             } else {
                 SUB
             },
@@ -577,7 +659,7 @@ fn layout(g: &Canvas, a: &App) {
             button(h, 14, t, if on { WHITE } else { SUB });
             if on {
                 let Area(x, _, w, _) = h.area(0);
-                g.rect(x, 132, w, 2, YELLOW)
+                g.rect(x, 132, w, 2, ACCENT)
             }
         }
         if a.viewport().clear {
@@ -632,6 +714,7 @@ fn layout(g: &Canvas, a: &App) {
                 if !g.visible(y, 60) {
                     continue;
                 }
+                g.rect(16, y + 59, 384, 1, EDGE);
                 let c = &a.h.0[i];
                 let selected = a.selection.selected(c);
                 let on = a.pos == a.top + row;
@@ -640,18 +723,18 @@ fn layout(g: &Canvas, a: &App) {
                     let shade = if hover && hot == Hit::Paste(row) && a.pointer.pressed == hot {
                         0x404344
                     } else if hover {
-                        shade_between(if on { 0x1e2126 } else { BG }, 0x2b3038, hover_t)
+                        shade_between(if on { 0x30241f } else { BG }, 0x2b3038, hover_t)
                     } else {
-                        0x1e2126
+                        0x30241f
                     };
                     g.rounded(Area(14, y + 1, 388, 57), 6, shade);
                 }
                 if selected {
-                    g.rounded(Area(14, y + 1, 388, 57), 6, 0x373325);
-                    g.rect(14, y + 5, 3, 48, YELLOW);
+                    g.rounded(Area(14, y + 1, 388, 57), 6, 0x462d22);
+                    g.rect(14, y + 5, 3, 48, ACCENT);
                 }
                 if on {
-                    g.rect(14, y + 14, 3, 32, YELLOW);
+                    g.rounded(Area(14, y + 4, 3, 51), 1, ACCENT);
                 }
                 let hide = c.private && a.p.v[6] == 0;
                 let swatch = if hide || c.format != 13 {
@@ -670,9 +753,8 @@ fn layout(g: &Canvas, a: &App) {
                     g.rounded(Area(22, y + 11, 46, 38), 4, EDGE);
                     81
                 } else if let Some(rgb) = swatch {
-                    g.rounded(Area(24, y + 18, 24, 24), 5, SUB);
-                    g.rounded(Area(25, y + 19, 22, 22), 4, rgb);
-                    58
+                    g.rounded(Area(26, y + 11, 38, 38), 5, rgb);
+                    81
                 } else if c.format == 8 && a.p.v[22] == 0 {
                     if !a.defer_thumbs {
                         g.thumb(c, y);
@@ -681,15 +763,24 @@ fn layout(g: &Canvas, a: &App) {
                     }
                     81
                 } else {
-                    g.text(
-                        24,
-                        y + 21,
-                        30,
-                        12,
-                        if on { YELLOW } else { SUB },
-                        &format!("{:02}", row + 1),
-                    );
-                    54
+                    let glyph = if hide {
+                        ""
+                    } else if c.video() {
+                        ""
+                    } else if c.format == FILES {
+                        ""
+                    } else if c.format == 8 {
+                        ""
+                    } else if is_link(&c.label) {
+                        ""
+                    } else if is_code(&c.label) {
+                        ""
+                    } else {
+                        ""
+                    };
+                    g.rounded(Area(26, y + 11, 38, 38), 5, INK);
+                    g.center(Area(26, y + 11, 38, 38), 17, WHITE, glyph);
+                    81
                 };
                 let kind = if hide {
                     tr("SENSITIVE", "SENSITIF")
@@ -720,8 +811,11 @@ fn layout(g: &Canvas, a: &App) {
                 };
                 if !hide {
                     if let Some(source) = &c.source {
-                        info.push_str("  ·  ");
-                        info.push_str(source);
+                        info = format!("{kind} / {}  ·  {age}", source.to_uppercase());
+                        if let Some(d) = details {
+                            info.push_str("  ·  ");
+                            info.push_str(&d.detail);
+                        }
                     }
                 }
                 g.text(
@@ -732,7 +826,7 @@ fn layout(g: &Canvas, a: &App) {
                     if details.is_some_and(|d| d.missing) {
                         0xff997d
                     } else if c.pin {
-                        YELLOW
+                        ACCENT
                     } else {
                         SUB
                     },
@@ -757,10 +851,12 @@ fn layout(g: &Canvas, a: &App) {
                 button(
                     Hit::Pin(row),
                     14,
-                    if c.pin { "Unpin" } else { "Pin" },
-                    if c.pin { YELLOW } else { SUB },
+                    if c.pin { "" } else { "" },
+                    if c.pin { ACCENT } else { SUB },
                 );
-                button(Hit::Delete(row), 18, "×", SUB);
+                if hover || on {
+                    button(Hit::Delete(row), 18, "×", SUB);
+                }
                 if let Some((t, ref key)) = a.deleting {
                     if key.ptr_eq(&Arc::downgrade(&c.data)) {
                         let n = (386. * (t.elapsed().as_secs_f32() / 0.12).min(1.)) as i32;
@@ -810,6 +906,28 @@ fn layout(g: &Canvas, a: &App) {
         return;
     }
     g.rect(0, 498, WIDTH, HEIGHT - 498, INK);
+    if !a.settings_open
+        && !a.paused
+        && !a.ready
+        && a.status.is_empty()
+        && a.selection.keys.is_empty()
+        && a.selection.undo.is_empty()
+        && a.job.is_none()
+        && hot == Hit::None
+        && a.query.is_empty()
+        && a.p.v[21] == 0
+    {
+        for (x, dx, key, label) in [
+            (18, 54, "Enter", tr("Paste", "Tempel")),
+            (274, 34, "F3", tr("Preview", "Pratinjau")),
+        ] {
+            g.rounded(Area(x, 507, dx, 24), 4, SUB);
+            g.rounded(Area(x + 1, 508, dx - 2, 22), 3, INK);
+            g.center(Area(x, 507, dx, 24), 12, WHITE, key);
+            g.text(x + dx + 9, 508, 85, 14, WHITE, label);
+        }
+        return;
+    }
     let selected;
     let info = if a.job.is_some() {
         tr("Saving…", "Menyimpan…")
@@ -826,7 +944,7 @@ fn layout(g: &Canvas, a: &App) {
         a.status
     } else if a.ready && !a.settings_open {
         tr(
-            "Update ready   F2  About   /   Restart Relay",
+            "Update ready   F2  About   /   Restart VECTOR",
             "Update siap   F2  Tentang   /   Buka ulang",
         )
     } else {
@@ -840,7 +958,7 @@ fn layout(g: &Canvas, a: &App) {
                 if a.list().get(a.top + j).is_some_and(|&i| a.h.0[i].pin) {
                     tr("Ctrl+P  Unpin", "Ctrl+P  Lepas pin")
                 } else {
-                    tr("Ctrl+P  Keep after quitting Relay", "Ctrl+P  Pin item ini")
+                    tr("Ctrl+P  Keep after quitting VECTOR", "Ctrl+P  Pin item ini")
                 }
             }
             Hit::Clear => tr("Clear all unpinned clips", "Hapus semua item tanpa pin"),
@@ -886,7 +1004,7 @@ fn layout(g: &Canvas, a: &App) {
             378
         },
         12,
-        if a.status.is_empty() { SUB } else { YELLOW },
+        if a.status.is_empty() { SUB } else { ACCENT },
         info,
     );
     if a.p.v[21] == 1 && !a.settings_open {
@@ -895,7 +1013,7 @@ fn layout(g: &Canvas, a: &App) {
             510,
             74,
             12,
-            YELLOW,
+            ACCENT,
             &format!("{:.1} MiB", a.ram as f64 / 1024.),
         )
     }

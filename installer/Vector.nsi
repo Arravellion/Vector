@@ -8,30 +8,33 @@ RequestExecutionLevel user
 !define ARP "Software\Microsoft\Windows\CurrentVersion\Uninstall\RelayClip"
 !define RUN "Software\Microsoft\Windows\CurrentVersion\Run"
 !define DATA "$LOCALAPPDATA\RelayClip"
-Name "Relay"
-Caption "Relay Setup"
-BrandingText "Relay   /   Windows x64"
+Name "VECTOR"
+Caption "VECTOR Setup"
+BrandingText "VECTOR   /   Windows x64"
 !ifndef NUMERIC_VERSION
  !define NUMERIC_VERSION "${VERSION}"
 !endif
 VIProductVersion "${NUMERIC_VERSION}.0"
 VIAddVersionKey "ProductVersion" "${VERSION}"
 VIAddVersionKey "CompanyName" "VFadhila97"
-VIAddVersionKey "ProductName" "Relay"
-VIAddVersionKey "FileDescription" "Relay Setup"
+VIAddVersionKey "ProductName" "VECTOR"
+VIAddVersionKey "FileDescription" "VECTOR Setup"
 VIAddVersionKey "FileVersion" "${VERSION}"
-VIAddVersionKey "LegalCopyright" "Copyright (c) 2026 VFadhila97 (Relay)"
-OutFile "..\release\Relay-Setup-${VERSION}-x64.exe"
-InstallDir "$LOCALAPPDATA\Programs\Relay"
+VIAddVersionKey "LegalCopyright" "Copyright (c) 2026-2027 VFadhila97 (VECTOR)"
+OutFile "..\release\Vector-Setup-${VERSION}-x64.exe"
+InstallDir "$LOCALAPPDATA\Programs\Vector"
 SetCompressor /SOLID lzma
 ManifestDPIAware true
 ShowInstDetails nevershow
 ShowUninstDetails nevershow
-Icon "..\assets\Relay.ico"
-UninstallIcon "..\assets\Relay.ico"
+Icon "..\assets\Vector.ico"
+UninstallIcon "..\assets\Vector.ico"
 LoadLanguageFile "${NSISDIR}\Contrib\Language files\English.nlf"
 LoadLanguageFile "${NSISDIR}\Contrib\Language files\Indonesian.nlf"
 Var Old
+Var Migrate
+Var LegacyDesktop
+!define LEGACY "$LOCALAPPDATA\Programs\Relay"
 Var WinV
 Var Login
 Var DeskLink
@@ -41,8 +44,8 @@ Var Updating
 Var Hidden
 Var Purge
 Var Choice
-LangString stop ${LANG_ENGLISH} "Close Relay to continue? Unpinned history will be lost."
-LangString stop ${LANG_INDONESIAN} "Tutup Relay untuk melanjutkan? Riwayat tanpa pin akan hilang."
+LangString stop ${LANG_ENGLISH} "Close VECTOR to continue? Unpinned history will be lost."
+LangString stop ${LANG_INDONESIAN} "Tutup VECTOR untuk melanjutkan? Riwayat tanpa pin akan hilang."
 LangString failed ${LANG_ENGLISH} "Setup could not replace files."
 LangString failed ${LANG_INDONESIAN} "Berkas gagal diganti."
 !macro Wizard mode
@@ -50,12 +53,12 @@ LangString failed ${LANG_INDONESIAN} "Berkas gagal diganti."
  SetOutPath "$PLUGINSDIR"
  File "..\dist\Wizard.exe"
  ClearErrors
- ExecWait '"$PLUGINSDIR\Wizard.exe" "$EXEPATH" "$Old" "${VERSION}" "$Choice" "${mode}" "$INSTDIR\Relay.exe"' $0
+ ExecWait '"$PLUGINSDIR\Wizard.exe" "$EXEPATH" "$Old" "${VERSION}" "$Choice" "${mode}" "$INSTDIR\Vector.exe"' $0
  IfErrors 0 +3
  SetErrorLevel 1
  Quit
 !macroend
-!macro CheckRelay
+!macro CheckVECTOR
  FindWindow $0 "RelayClip.Panel.v1"
  ${If} $0 != 0
    MessageBox MB_YESNO|MB_ICONQUESTION "$(stop)" /SD IDNO IDYES close
@@ -83,6 +86,20 @@ Function .onInit
    Sleep 1200
  ${EndIf}
  ReadRegStr $Old HKCU "${ARP}" "DisplayVersion"
+ ReadRegStr $1 HKCU "${ARP}" "InstallLocation"
+ ReadRegStr $2 HKCU "${ARP}" "DisplayName"
+ ${If} $1 == "${LEGACY}"
+ ${AndIf} $2 == "Relay"
+ ${AndIf} ${FileExists} "${LEGACY}\Relay.exe"
+   StrCpy $Migrate 1
+   ReadRegDWORD $LegacyDesktop HKCU "${ARP}" "DesktopShortcut"
+ ${EndIf}
+ ${If} ${FileExists} "$INSTDIR\Vector.exe"
+ ${AndIf} $1 != "$INSTDIR"
+   MessageBox MB_ICONSTOP|MB_OK "Vector.exe already exists in this folder." /SD IDOK
+   SetErrorLevel 3
+   Abort
+ ${EndIf}
  StrCpy $WinV 1
  StrCpy $Login 0
  StrCpy $DeskLink 0
@@ -179,7 +196,7 @@ FunctionEnd
  end${file}:
 !macroend
 Section
- !insertmacro CheckRelay
+ !insertmacro CheckVECTOR
  SetShellVarContext current
  CreateDirectory "$INSTDIR"
  SetOutPath "$INSTDIR"
@@ -192,22 +209,23 @@ Section
  SetOutPath "$Stage"
  SetOverwrite on
  ClearErrors
- File "..\dist\Relay.exe"
+ File "..\dist\Vector.exe"
  File "..\dist\LICENSE"
  File "..\dist\THIRD-PARTY-NOTICES.txt"
  File "..\dist\GUIDE.md"
  WriteUninstaller "$Stage\Uninstall.exe"
  IfErrors early
  SetOutPath "$INSTDIR"
- !insertmacro Swap Relay.exe
+ !insertmacro Swap Vector.exe
  !insertmacro Swap GUIDE.md
  !insertmacro Swap LICENSE
  !insertmacro Swap THIRD-PARTY-NOTICES.txt
  !insertmacro Swap Uninstall.exe
  ${If} $Updating == 1
  ${OrIf} $Choice >= 32
+ ${OrIf} $Migrate == 1
    ClearErrors
-   ExecWait '"$INSTDIR\Relay.exe" --verify-install' $1
+   ExecWait '"$INSTDIR\Vector.exe" --verify-install' $1
    IfErrors failed
    StrCmp $1 0 +2
    Goto failed
@@ -218,38 +236,63 @@ Section
      StrCpy $0 "id"
    ${EndIf}
    ClearErrors
-   ExecWait '"$INSTDIR\Relay.exe" --configure --win=$WinV --login=$Login --auto=$Auto --lang=$0' $1
+   ExecWait '"$INSTDIR\Vector.exe" --configure --win=$WinV --login=$Login --auto=$Auto --lang=$0' $1
    IfErrors failed
    StrCmp $1 0 +2
    Goto failed
    WriteRegStr HKCU "${ARP}" "Language" "$LANGUAGE"
    ${If} $DeskLink == 1
-     CreateShortcut "$DESKTOP\Relay.lnk" "$INSTDIR\Relay.exe"
+     CreateShortcut "$DESKTOP\Vector.lnk" "$INSTDIR\Vector.exe"
      WriteRegDWORD HKCU "${ARP}" "DesktopShortcut" 1
    ${Else}
      ReadRegDWORD $0 HKCU "${ARP}" "DesktopShortcut"
      ${If} $0 == 1
-       Delete "$DESKTOP\Relay.lnk"
+       Delete "$DESKTOP\Vector.lnk"
        WriteRegDWORD HKCU "${ARP}" "DesktopShortcut" 0
      ${EndIf}
    ${EndIf}
  ${EndIf}
- CreateShortcut "$SMPROGRAMS\Relay.lnk" "$INSTDIR\Relay.exe"
+ ${If} $Migrate == 1
+   ${If} ${Silent}
+   ${AndIf} $Choice < 32
+     ReadRegStr $0 HKCU "${RUN}" "RelayClip"
+     ${If} $0 == '"${LEGACY}\Relay.exe" --background'
+       WriteRegStr HKCU "${RUN}" "RelayClip" '"$INSTDIR\Vector.exe" --background'
+     ${EndIf}
+     ${If} $LegacyDesktop == 1
+       CreateShortcut "$DESKTOP\Vector.lnk" "$INSTDIR\Vector.exe"
+     ${EndIf}
+   ${EndIf}
+ ${EndIf}
+ CreateShortcut "$SMPROGRAMS\Vector.lnk" "$INSTDIR\Vector.exe"
  WriteRegStr HKCU "${ARP}" "Publisher" "VFadhila97"
- WriteRegStr HKCU "${ARP}" "DisplayName" "Relay"
+ WriteRegStr HKCU "${ARP}" "DisplayName" "VECTOR"
  WriteRegStr HKCU "${ARP}" "DisplayVersion" "${VERSION}"
- WriteRegStr HKCU "${ARP}" "DisplayIcon" "$INSTDIR\Relay.exe"
+ WriteRegStr HKCU "${ARP}" "DisplayIcon" "$INSTDIR\Vector.exe"
  WriteRegStr HKCU "${ARP}" "InstallLocation" "$INSTDIR"
  WriteRegStr HKCU "${ARP}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
  WriteRegDWORD HKCU "${ARP}" "NoModify" 1
  WriteRegDWORD HKCU "${ARP}" "NoRepair" 1
+ ; Retire the previous per-user package only after committing the new files.
+ ${If} $Migrate == 1
+   Delete "$SMPROGRAMS\Relay.lnk"
+   ${If} $LegacyDesktop == 1
+     Delete "$DESKTOP\Relay.lnk"
+   ${EndIf}
+   Delete "${LEGACY}\Relay.exe"
+   Delete "${LEGACY}\Uninstall.exe"
+   Delete "${LEGACY}\GUIDE.md"
+   Delete "${LEGACY}\LICENSE"
+   Delete "${LEGACY}\THIRD-PARTY-NOTICES.txt"
+   RMDir "${LEGACY}"
+ ${EndIf}
  Delete "$Stage\*.old"
  RMDir "$Stage"
  ${If} $Updating == 1
    ${If} $Hidden == 1
-     Exec '"$INSTDIR\Relay.exe" --background'
+     Exec '"$INSTDIR\Vector.exe" --background'
    ${Else}
-     Exec '"$INSTDIR\Relay.exe"'
+     Exec '"$INSTDIR\Vector.exe"'
    ${EndIf}
  ${EndIf}
  Goto done
@@ -258,12 +301,12 @@ Section
  !insertmacro Revert THIRD-PARTY-NOTICES.txt
  !insertmacro Revert LICENSE
  !insertmacro Revert GUIDE.md
- !insertmacro Revert Relay.exe
+ !insertmacro Revert Vector.exe
  early:
  SetOutPath "$INSTDIR"
  ${If} $Updating == 1
-   IfFileExists "$INSTDIR\Relay.exe" 0 +2
-   Exec '"$INSTDIR\Relay.exe" --background'
+   IfFileExists "$INSTDIR\Vector.exe" 0 +2
+   Exec '"$INSTDIR\Vector.exe" --background'
  ${EndIf}
  MessageBox MB_OK|MB_ICONSTOP "$(failed)" /SD IDOK
  SetErrorLevel 1
@@ -271,19 +314,19 @@ Section
  done:
 SectionEnd
 Section "Uninstall"
- !insertmacro CheckRelay
+ !insertmacro CheckVECTOR
  SetShellVarContext current
  ReadRegStr $0 HKCU "${RUN}" "RelayClip"
- ${If} $0 == '"$INSTDIR\Relay.exe" --background'
+ ${If} $0 == '"$INSTDIR\Vector.exe" --background'
    DeleteRegValue HKCU "${RUN}" "RelayClip"
  ${EndIf}
  ReadRegDWORD $1 HKCU "${ARP}" "DesktopShortcut"
  ${If} $1 == 1
-   Delete "$DESKTOP\Relay.lnk"
+   Delete "$DESKTOP\Vector.lnk"
  ${EndIf}
  DeleteRegKey HKCU "${ARP}"
- Delete "$SMPROGRAMS\Relay.lnk"
- Delete "$INSTDIR\Relay.exe"
+ Delete "$SMPROGRAMS\Vector.lnk"
+ Delete "$INSTDIR\Vector.exe"
  Delete "$INSTDIR\GUIDE.md"
  Delete "$INSTDIR\LICENSE"
  Delete "$INSTDIR\THIRD-PARTY-NOTICES.txt"
@@ -295,9 +338,11 @@ Section "Uninstall"
    Delete "${DATA}\settings.dat"
    Delete "${DATA}\updates.off"
    Delete "${DATA}\exclude.txt"
+   Delete "${DATA}\VideoCache\Vector-*"
    Delete "${DATA}\VideoCache\Relay-*"
    RMDir "${DATA}\VideoCache"
  ${EndIf}
+ Delete "${DATA}\Vector-upgrade.exe"
  Delete "${DATA}\Relay-upgrade.exe"
  Delete "${DATA}\upgrade.bin"
  Delete "${DATA}\upgrade.ready"

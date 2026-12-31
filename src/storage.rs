@@ -44,7 +44,7 @@ impl App {
         let dest = w as usize;
         let prefs = self.p.clone();
         self.job = std::thread::Builder::new()
-            .name("Relay storage".into())
+            .name("VECTOR storage".into())
             .stack_size(512 * 1024)
             .spawn(move || {
                 let result = transaction(op, h, prefs);

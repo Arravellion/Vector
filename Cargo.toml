@@ -1,10 +1,10 @@
 [package]
-name="relay-clip"
-version="0.10.0"
+name="vector-clip"
+version="1.0.0"
 edition="2021"
 license="MIT"
 description="A lightweight Windows clipboard manager for text, images, files and videos"
-repository="https://github.com/VFadhila97/Relay"
+repository="https://github.com/VFadhila97/Vector"
 readme="README.md"
 [dependencies]
 png="0.18"

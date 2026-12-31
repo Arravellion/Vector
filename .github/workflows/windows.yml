@@ -1,4 +1,4 @@
-name: Relay Windows
+name: VECTOR Windows
 on:
   push:
     branches: ['**']
@@ -41,32 +41,32 @@ jobs:
           original = tomllib.loads(manifest.read_text(encoding="utf-8"))["package"]["version"]
           for path in (manifest, Path("Cargo.lock")):
               data = path.read_text(encoding="utf-8")
-              pattern = r'(?m)^(name *= *"relay-clip" *\nversion *= *")' + re.escape(original) + '"'
+              pattern = r'(?m)^(name *= *"vector-clip" *\nversion *= *")' + re.escape(original) + '"'
               data, count = re.subn(pattern, lambda m: m[1] + version + '"', data)
               if count != 1:
-                  raise SystemExit(f"Could not update Relay version in {path}")
+                  raise SystemExit(f"Could not update VECTOR version in {path}")
               path.write_text(data, encoding="utf-8")
       - run: cargo test --locked
         env:
-          RELAY_TEST_PANEL: "1"
-          RELAY_TEST_CLIPBOARD: "1"
+          VECTOR_TEST_PANEL: "1"
+          VECTOR_TEST_CLIPBOARD: "1"
       - run: cargo build --release --locked
       - name: Prepare portable files
         shell: pwsh
         run: |
           New-Item -ItemType Directory dist | Out-Null
-          Copy-Item target/release/relay-clip.exe dist/Relay.exe
-          Copy-Item -LiteralPath @('LICENSE', 'THIRD-PARTY-NOTICES.txt', 'docs/GUIDE.md', 'Measure-Relay.ps1') -Destination dist/
-          $hash = (Get-FileHash dist/Relay.exe -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$hash  Relay.exe" | Set-Content dist/SHA256SUMS -Encoding ascii
+          Copy-Item target/release/vector-clip.exe dist/Vector.exe
+          Copy-Item -LiteralPath @('LICENSE', 'THIRD-PARTY-NOTICES.txt', 'docs/GUIDE.md', 'Measure-Vector.ps1') -Destination dist/
+          $hash = (Get-FileHash dist/Vector.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  Vector.exe" | Set-Content dist/SHA256SUMS -Encoding ascii
       - name: Test background startup, reopen and exit
         shell: pwsh
         run: |
-          $app = (Resolve-Path dist/Relay.exe).Path
-          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'relay-tests'
+          $app = (Resolve-Path dist/Vector.exe).Path
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'vector-tests'
           $p = Start-Process $app -ArgumentList '--background' -PassThru
           try {
-            if (!$p.WaitForInputIdle(10000)) { throw 'Relay did not start' }
+            if (!$p.WaitForInputIdle(10000)) { throw 'VECTOR did not start' }
             $second = Start-Process $app -ArgumentList '--settings' -PassThru
             if (!$second.WaitForExit(5000) -or $p.HasExited) { throw 'Reopen failed' }
             Start-Process $app -ArgumentList '--quit' -Wait
@@ -95,30 +95,40 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Wizard resources failed' }
           & gcc -Wall -Wextra -Os -s -municode -mwindows -o dist/Wizard.exe installer/Wizard.c dist/wizard.o -ldwmapi -lgdi32 -lshell32
           if ($LASTEXITCODE -ne 0) { throw 'Wizard compilation failed' }
-          & $compiler /V2 "/DVERSION=$version" "/DNUMERIC_VERSION=$numeric" installer\Relay.nsi
+          & $compiler /V2 "/DVERSION=$version" "/DNUMERIC_VERSION=$numeric" installer\Vector.nsi
           if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed' }
           Remove-Item -LiteralPath dist/wizard.o,dist/Wizard.exe
-          $setup = (Resolve-Path "release/Relay-Setup-$version-x64.exe").Path
-          $dir = Join-Path $env:LOCALAPPDATA 'Programs\Relay'
-          $link = Join-Path ([Environment]::GetFolderPath('Programs')) 'Relay.lnk'
+          $setup = (Resolve-Path "release/Vector-Setup-$version-x64.exe").Path
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\Vector'
+          $link = Join-Path ([Environment]::GetFolderPath('Programs')) 'Vector.lnk'
+          # Model the previous per-user layout on the disposable Windows runner.
+          $legacy = Join-Path $env:LOCALAPPDATA 'Programs\Relay'
+          $arp = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\RelayClip'
+          New-Item -ItemType Directory -Force $legacy | Out-Null
+          Copy-Item dist/Vector.exe "$legacy\Relay.exe"
+          New-Item -Force $arp | Out-Null
+          Set-ItemProperty $arp DisplayName Relay
+          Set-ItemProperty $arp DisplayVersion '0.10.0'
+          Set-ItemProperty $arp InstallLocation $legacy
           $p = Start-Process $setup -ArgumentList '/S' -Wait -PassThru
+          if ((Test-Path "$legacy\Relay.exe") -or (Get-ItemPropertyValue $arp DisplayName) -ne 'VECTOR') { throw 'Relay migration failed' }
           if ($p.ExitCode -ne 0 -or !(Test-Path $link)) { throw 'Missing Start menu shortcut or setup failed' }
-          if ((Get-FileHash "$dir\Relay.exe").Hash -ne (Get-FileHash dist/Relay.exe).Hash) { throw 'Installed executable mismatch' }
+          if ((Get-FileHash "$dir\Vector.exe").Hash -ne (Get-FileHash dist/Vector.exe).Hash) { throw 'Installed executable mismatch' }
           foreach ($doc in 'LICENSE', 'THIRD-PARTY-NOTICES.txt', 'GUIDE.md') {
             if ((Get-FileHash "$dir/$doc" -ErrorAction Stop).Hash -ne (Get-FileHash "dist/$doc").Hash) { throw "Installed document mismatch $doc" }
           }
-          $verify = Start-Process "$dir\Relay.exe" -ArgumentList '--verify-install' -Wait -PassThru
+          $verify = Start-Process "$dir\Vector.exe" -ArgumentList '--verify-install' -Wait -PassThru
           if ($verify.ExitCode -ne 0) { throw 'Installed package check failed' }
           $again = Start-Process $setup -ArgumentList '/S /RELAYUI=41' -Wait -PassThru
-          if ($again.ExitCode -ne 0 -or (Get-FileHash "$dir\Relay.exe").Hash -ne (Get-FileHash dist/Relay.exe).Hash) { throw 'Update failed' }
+          if ($again.ExitCode -ne 0 -or (Get-FileHash "$dir\Vector.exe").Hash -ne (Get-FileHash dist/Vector.exe).Hash) { throw 'Update failed' }
           $settings = Join-Path $env:LOCALAPPDATA 'RelayClip\settings.dat'
           if (!(Test-Path $settings) -or [IO.File]::ReadAllBytes($settings)[9] -ne 1) { throw 'Wizard settings failed' }
           $u = Start-Process "$dir\Uninstall.exe" -ArgumentList '/S' -PassThru -Wait
-          if ($u.ExitCode -ne 0 -or (Test-Path "$dir\Relay.exe") -or (Test-Path $link)) { throw 'Uninstall failed' }
+          if ($u.ExitCode -ne 0 -or (Test-Path "$dir\Vector.exe") -or (Test-Path $link)) { throw 'Uninstall failed' }
       - uses: actions/upload-artifact@v4
         if: github.event_name != 'push' || github.ref_type != 'tag'
         with:
-          name: Relay-win64
+          name: Vector-win64
           path: |
             dist/
             release/*.exe
@@ -136,8 +146,8 @@ jobs:
           out.mkdir(exist_ok=True)
           with (out / "notes.md").open("wb") as notes:
               subprocess.run([sys.executable, "-X", "utf8", ".github/scripts/release_notes.py", os.environ["TAG"]], stdout=notes, check=True)
-          archive = out / f"Relay-{os.environ['TAG']}-win64.zip"
-          files = ["Relay.exe", "GUIDE.md", "Measure-Relay.ps1", "LICENSE", "THIRD-PARTY-NOTICES.txt", "SHA256SUMS"]
+          archive = out / f"Vector-{os.environ['TAG']}-win64.zip"
+          files = ["Vector.exe", "GUIDE.md", "Measure-Vector.ps1", "LICENSE", "THIRD-PARTY-NOTICES.txt", "SHA256SUMS"]
           with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
               for name in files:
                   z.write(Path("dist") / name, name)
@@ -145,9 +155,9 @@ jobs:
               if z.testzip() is not None:
                   raise SystemExit("ZIP integrity check failed")
               expected = z.read("SHA256SUMS").decode("ascii").split()[0]
-              if hashlib.sha256(z.read("Relay.exe")).hexdigest() != expected:
-                  raise SystemExit("Relay.exe checksum mismatch")
-          setup = out / f"Relay-Setup-{os.environ['TAG'].removeprefix('v')}-x64.exe"
+              if hashlib.sha256(z.read("Vector.exe")).hexdigest() != expected:
+                  raise SystemExit("Vector.exe checksum mismatch")
+          setup = out / f"Vector-Setup-{os.environ['TAG'].removeprefix('v')}-x64.exe"
           with (out / "SHA256SUMS.txt").open("w", encoding="ascii", newline="\n") as checks:
               for file in (archive, setup):
                   print(hashlib.sha256(file.read_bytes()).hexdigest(), file.name, sep="  ", file=checks)
@@ -180,7 +190,7 @@ jobs:
           set -euo pipefail
           sha256sum --check SHA256SUMS.txt
           test -s notes.md
-          files=("Relay-$TAG-win64.zip" "Relay-Setup-${TAG#v}-x64.exe" SHA256SUMS.txt)
+          files=("Vector-$TAG-win64.zip" "Vector-Setup-${TAG#v}-x64.exe" SHA256SUMS.txt)
           flags=()
           if [[ "${TAG%%+*}" == *-* ]]; then flags+=(--prerelease); fi
           api="repos/$GH_REPO/releases"
@@ -192,7 +202,7 @@ jobs:
               jq -sc --arg tag "$TAG" '[.[][] | select(.tag_name == $tag)]') || return 1
             case $(jq length <<<"$matches") in
               0)
-                gh release create "$TAG" --draft --verify-tag --title "Relay $TAG" \
+                gh release create "$TAG" --draft --verify-tag --title "VECTOR $TAG" \
                   --notes-file notes.md "${flags[@]}" || return 1
                 return 1 ;;
               1) ;;

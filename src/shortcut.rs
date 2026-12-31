@@ -6,7 +6,10 @@ thread_local! {
  static REGISTERED:Cell<bool>=const{Cell::new(false)};
  static DEST:Cell<HWND>=const{Cell::new(nil())};
  static KEY:Cell<VState>=const{Cell::new(VState::Idle)};
- static WORKER:Cell<Option<(HHOOK,u32)>>=const{Cell::new(None)};
+ static WORKER:Cell<Option<u32>>=const{Cell::new(None)};
+ static MODIFIERS:Cell<WinKeys>=const{Cell::new(WinKeys(0))};
+ static LAST_MANAGER:Cell<bool>=const{Cell::new(false)};
+ static LAST_EVENT:Cell<u32>=const{Cell::new(0)};
 }
 // Pair an unassigned virtual key with Win so releasing Win alone does not open Start.
 unsafe fn mask_start() {
@@ -21,6 +24,16 @@ unsafe fn mask_start() {
 unsafe extern "system" fn callback(code: i32, msg: usize, data: isize) -> isize {
     if code == HC_ACTION as i32 && data != 0 {
         let k = &*(data as *const KBDLLHOOKSTRUCT);
+        // Observe only Win transitions and V. Async state can be unavailable
+        // when a different desktop process owns keyboard focus.
+        if matches!(k.vkCode, 0x5b | 0x5c) && k.flags & LLKHF_INJECTED == 0 {
+            let mut keys = MODIFIERS.get();
+            keys.update(
+                k.vkCode == 0x5c,
+                matches!(msg as u32, WM_KEYDOWN | WM_SYSKEYDOWN),
+            );
+            MODIFIERS.set(keys);
+        }
         if k.vkCode == VK_V as u32
             && matches!(
                 msg as u32,
@@ -30,14 +43,15 @@ unsafe extern "system" fn callback(code: i32, msg: usize, data: isize) -> isize 
             let press = matches!(msg as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
             let mut state = KEY.get();
             let injected = k.flags & LLKHF_INJECTED != 0;
-            let win = press && !injected && (down(VK_LWIN) || down(VK_RWIN));
+            let win =
+                press && !injected && (MODIFIERS.get().held() || down(VK_LWIN) || down(VK_RWIN));
             let extra = win && (down(VK_CONTROL) || down(VK_MENU) || down(VK_SHIFT));
             let action = state.route(press, win, extra, injected);
             KEY.set(state);
             match action {
                 Route::Suppress => return 1,
                 Route::Open => {
-                    // The Windows panel must never receive V after Relay accepted it.
+                    // The Windows panel must never receive V after VECTOR accepted it.
                     let queued = PostMessageW(DEST.get(), WIN_V, 0, 0) != 0;
                     let (next, consume) = VState::delivery(queued);
                     KEY.set(next);
@@ -64,16 +78,18 @@ pub(super) unsafe fn apply(hwnd: HWND, enabled: bool) -> bool {
         REGISTERED.set(false);
         return true;
     }
-    if let Some((hook, tid)) = WORKER.get() {
+    if let Some(tid) = WORKER.get() {
         if enabled {
             return true;
         }
-        if UnhookWindowsHookEx(hook) == 0 && GetLastError() != ERROR_INVALID_HOOK_HANDLE {
+        if PostThreadMessageW(tid, WM_QUIT, 0, 0) == 0 && GetLastError() != ERROR_INVALID_THREAD_ID
+        {
             return false;
         }
         monitor(hwnd, false);
         WORKER.set(None);
-        PostThreadMessageW(tid, WM_QUIT, 0, 0);
+        KillTimer(hwnd, 14);
+        MANAGER.set(false);
         return true;
     }
     if !enabled {
@@ -87,34 +103,57 @@ pub(super) unsafe fn apply(hwnd: HWND, enabled: bool) -> bool {
     let dest = hwnd as usize;
     let (tx, rx) = mpsc::channel();
     let started = thread::Builder::new()
-        .name("Relay Win+V".into())
+        .name("VECTOR Win+V".into())
         .stack_size(256 * 1024)
         .spawn(move || {
             DEST.set(dest as HWND);
             KEY.set(VState::at_install(down(VK_V)));
             let mut msg = zeroed();
             PeekMessageW(&mut msg, nil(), 0, 0, PM_NOREMOVE);
-            let hook =
+            let mut hook =
                 SetWindowsHookExW(WH_KEYBOARD_LL, Some(callback), GetModuleHandleW(nil()), 0);
             if hook.is_null() {
                 return;
             }
-            if tx.send((hook as usize, GetCurrentThreadId())).is_err() {
+            if tx.send(GetCurrentThreadId()).is_err() {
                 UnhookWindowsHookEx(hook);
                 return;
             }
             while GetMessageW(&mut msg, nil(), 0, 0) > 0 {
-                DispatchMessageW(&msg);
+                if msg.message == REFRESH {
+                    if !down(VK_V) {
+                        KEY.set(VState::Idle);
+                    }
+                    MODIFIERS.set(WinKeys(0));
+                    // Keep the old route if Windows refuses a replacement.
+                    let next = SetWindowsHookExW(
+                        WH_KEYBOARD_LL,
+                        Some(callback),
+                        GetModuleHandleW(nil()),
+                        0,
+                    );
+                    if !next.is_null() {
+                        UnhookWindowsHookEx(hook);
+                        hook = next;
+                    }
+                } else {
+                    DispatchMessageW(&msg);
+                }
             }
+            UnhookWindowsHookEx(hook);
         });
     if started.is_err() {
         return false;
     }
-    let Ok((hook, id)) = rx.recv() else {
+    let Ok(id) = rx.recv() else {
         return false;
     };
-    WORKER.set(Some((hook as HHOOK, id)));
+    WORKER.set(Some(id));
     monitor(hwnd, true);
+    if is_manager(GetForegroundWindow()) {
+        MANAGER.set(true);
+        SetTimer(hwnd, 14, 220, None);
+    }
     true
 }
 
@@ -131,6 +170,23 @@ pub(super) fn mode() -> &'static str {
     }
 }
 pub(super) unsafe fn recover(w: HWND) -> bool {
+    if let Some(tid) = WORKER.get() {
+        if RegisterHotKey(w, 2, MOD_WIN | MOD_NOREPEAT, VK_V as u32) != 0 {
+            if apply(w, false) {
+                REGISTERED.set(true);
+                return true;
+            }
+            UnregisterHotKey(w, 2);
+        }
+        if PostThreadMessageW(tid, REFRESH, 0, 0) != 0 {
+            return true;
+        }
+        if GetLastError() != ERROR_INVALID_THREAD_ID {
+            return false;
+        }
+        WORKER.set(None);
+        monitor(w, false);
+    }
     apply(w, false) && apply(w, true)
 }
 
@@ -141,6 +197,21 @@ thread_local! {
     static WATCH:Cell<HWINEVENTHOOK>=const{Cell::new(nil())};
     static WINDOW:Cell<HWND>=const{Cell::new(nil())};
     static MANAGER:Cell<bool>=const{Cell::new(false)};
+}
+const REFRESH: u32 = WM_APP + 21;
+pub(super) fn record(manager: bool, delivered: bool) {
+    LAST_MANAGER.set(manager);
+    LAST_EVENT.set(if delivered { 1 } else { 2 });
+}
+pub(super) fn diagnostic(id: bool) -> &'static str {
+    match (LAST_MANAGER.get(), LAST_EVENT.get(), id) {
+        (true, 1, true) => "Manager / Win + V diterima",
+        (true, 1, false) => "Manager / Win + V received",
+        (true, 2, true) => "Manager / tombol cadangan",
+        (true, 2, false) => "Manager / backup shortcut",
+        (_, _, true) => "F6  Sambungkan ulang",
+        _ => "F6  Reconnect",
+    }
 }
 pub(super) const ROUTE_CHANGED: u32 = WM_APP + 20;
 unsafe extern "system" fn foreground(
@@ -155,38 +226,32 @@ unsafe extern "system" fn foreground(
     if hw.is_null() || WINDOW.get().is_null() {
         return;
     }
+    let manager = is_manager(hw);
+    if MANAGER.replace(manager) != manager {
+        PostMessageW(WINDOW.get(), ROUTE_CHANGED, manager as usize, 0);
+    }
+}
+pub(super) unsafe fn is_manager(hw: HWND) -> bool {
+    if hw.is_null() {
+        return false;
+    }
     let mut pid = 0;
     GetWindowThreadProcessId(hw, &mut pid);
     let mut name = [0u16; 512];
     let mut count = name.len() as u32;
     let proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-    let manager = if !proc.is_null() {
+    if !proc.is_null() {
         let ok = QueryFullProcessImageNameW(proc, 0, name.as_mut_ptr(), &mut count);
         CloseHandle(proc);
-        let exe = name[..count.min(512) as usize]
-            .rsplit(|&c| c == 92)
-            .next()
-            .unwrap_or_default();
-        ok != 0
-            && ["taskmgr.exe", "argus.exe", "argus-taskmanager.exe"]
-                .iter()
-                .any(|v| {
-                    exe.len() == v.len()
-                        && exe
-                            .iter()
-                            .zip(v.bytes())
-                            .all(|(&c, b)| c < 128 && (c as u8).eq_ignore_ascii_case(&b))
-                })
-    } else {
-        let len = GetClassNameW(hw, name.as_mut_ptr(), 512);
-        name[..len.max(0) as usize]
-            .iter()
-            .copied()
-            .eq("TaskManagerWindow".encode_utf16())
-    };
-    if MANAGER.replace(manager) != manager {
-        PostMessageW(WINDOW.get(), ROUTE_CHANGED, 0, 0);
+        if ok != 0 && manager_name(&name[..count.min(512) as usize]) {
+            return true;
+        }
     }
+    let len = GetClassNameW(hw, name.as_mut_ptr(), 512);
+    name[..len.max(0) as usize]
+        .iter()
+        .copied()
+        .eq("TaskManagerWindow".encode_utf16())
 }
 unsafe fn monitor(w: HWND, enable: bool) {
     if !enable {

@@ -163,7 +163,7 @@ mod pref_tests {
     fn masking() {
         assert!(sensitive("Bearer test"));
         assert!(sensitive("123 456"));
-        assert!(!sensitive("Relay"))
+        assert!(!sensitive("VECTOR"))
     }
     #[test]
     fn limits() {

@@ -1,3 +1,65 @@
+#[derive(Clone, Copy)]
+struct WinKeys(u8);
+impl WinKeys {
+    fn update(&mut self, right: bool, press: bool) {
+        let mask = 1 << u8::from(right);
+        if press {
+            self.0 |= mask
+        } else {
+            self.0 &= !mask
+        }
+    }
+    fn held(self) -> bool {
+        self.0 != 0
+    }
+}
+fn manager_name(path: &[u16]) -> bool {
+    let exe = path
+        .rsplit(|&c| c == 92 || c == 47)
+        .next()
+        .unwrap_or_default();
+    [
+        "taskmgr.exe",
+        "argus.exe",
+        "argus-taskmanager.exe",
+        "argus.taskmanager.exe",
+        "argus task manager.exe",
+        "argusmanager.exe",
+    ]
+    .iter()
+    .any(|v| {
+        exe.len() == v.len()
+            && exe
+                .iter()
+                .zip(v.bytes())
+                .all(|(&c, b)| c < 128 && (c as u8).eq_ignore_ascii_case(&b))
+    })
+}
+#[test]
+fn simultaneous_windows_keys() {
+    let mut keys = WinKeys(0);
+    keys.update(false, true);
+    keys.update(true, true);
+    keys.update(false, false);
+    assert!(keys.held());
+    keys.update(true, false);
+    assert!(!keys.held());
+}
+#[test]
+fn manager_paths_match_only_exact_executables() {
+    for (name, expected) in [
+        (r"C:\Windows\System32\Taskmgr.EXE", true),
+        ("Argus.exe", true),
+        ("argus.taskmanager.exe", true),
+        ("Taskmgr.exe.bak", false),
+        ("otherargus.exe", false),
+    ] {
+        assert_eq!(
+            manager_name(&name.encode_utf16().collect::<Vec<_>>()),
+            expected
+        );
+    }
+}
 // This state machine sees only physical V transitions.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 enum VState {

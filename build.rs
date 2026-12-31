@@ -14,20 +14,20 @@ fn rc() -> PathBuf {
     .unwrap_or_else(|| "rc.exe".into())
 }
 fn main() {
-    println!("cargo:rerun-if-changed=assets/Relay.ico");
+    println!("cargo:rerun-if-changed=assets/Vector.ico");
     println!("cargo:rerun-if-env-changed=WindowsSdkDir");
     if env::var_os("CARGO_CFG_WINDOWS").is_none() {
         return;
     }
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
-    fs::copy("assets/Relay.ico", out.join("Relay.ico")).unwrap();
+    fs::copy("assets/Vector.ico", out.join("Vector.ico")).unwrap();
     let version = env!("CARGO_PKG_VERSION");
     let numeric = ["MAJOR", "MINOR", "PATCH"]
         .map(|part| env::var(format!("CARGO_PKG_VERSION_{part}")).unwrap())
         .join(",");
     let resource = format!(
         r#"
-101 ICON "Relay.ico"
+101 ICON "Vector.ico"
 1 VERSIONINFO
 FILEVERSION {numeric},0
 PRODUCTVERSION {numeric},0
@@ -39,12 +39,12 @@ BEGIN
         BLOCK "040904B0"
         BEGIN
             VALUE "CompanyName", "VFadhila97\0"
-            VALUE "FileDescription", "Relay Clipboard Manager\0"
+            VALUE "FileDescription", "VECTOR Clipboard Manager\0"
             VALUE "FileVersion", "{version}\0"
-            VALUE "InternalName", "Relay\0"
-            VALUE "LegalCopyright", "Copyright (c) 2026 VFadhila97 (Relay)\0"
-            VALUE "OriginalFilename", "Relay.exe\0"
-            VALUE "ProductName", "Relay\0"
+            VALUE "InternalName", "VECTOR\0"
+            VALUE "LegalCopyright", "Copyright (c) 2026-2027 VFadhila97 (VECTOR)\0"
+            VALUE "OriginalFilename", "Vector.exe\0"
+            VALUE "ProductName", "VECTOR\0"
             VALUE "ProductVersion", "{version}\0"
         END
     END

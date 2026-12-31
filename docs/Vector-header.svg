@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 196" role="img" aria-labelledby="title">
+<title id="title">VECTOR — Copy. Direct. Deploy. Download for Windows x64</title>
+<rect width="1100" height="196" rx="12" fill="#141619"/>
+<path d="M0 22h18M0 173h18M1082 22h18M1082 173h18" stroke="#79818c"/>
+<g transform="translate(43 35) scale(.245)">
+  <path fill="#ff7733" d="M12 93h125l125 215 29-52 170-116-196 343h-64z"/>
+  <path fill="#ff5722" d="M201 483l61-175 29-52 170-116-196 343z"/>
+  <path fill="#ff7733" d="M274 222l94-138-48 20 37-67h59l27 32-51 64z"/>
+  <path fill="#e8edf2" d="M431 37h44l25 30-92 77 48-75z"/>
+</g>
+<g fill="#e8edf2">
+<path transform="translate(195 51) scale(4)" fill-rule="evenodd" d="M0,0 5,0 9,9 13,0 18,0 11,15 7,15ZM19,0 35,0 32,4 23,4 23,6 32,6 30,9 23,9 23,11 34,11 34,15 19,15ZM39,0 53,0 50,4 41,4 40,5 40,10 41,11 51,11 54,15 39,15 35,11 35,4ZM54,0 72,0 69,4 64,4 64,15 59,15 59,4 52,4ZM75,0 86,0 89,3 89,12 86,15 75,15 72,12 72,3ZM77,4 84,4 85,5 85,10 84,11 77,11 76,10 76,5ZM91,0 104,0 108,4 108,8 105,10 110,15 103,15 98,9 103,7 103,4 96,4 96,15 91,15Z"/>
+<text x="197" y="150" font-family="monospace" font-size="16" letter-spacing="4">COPY. DIRECT. DEPLOY.</text>
+</g>
+<path fill="#ff7733" d="M735 71h300l16 16v39H735z"/>
+<text x="892" y="105" text-anchor="middle" fill="#141619" font-family="Arial,sans-serif" font-size="18" font-weight="bold" letter-spacing="1">DOWNLOAD  /  WINDOWS x64</text>
+<path fill="#ff7733" d="M1036 166h8l-12 16h-8zm14 0h8l-12 16h-8zm14 0h8l-12 16h-8z"/>
+</svg>

@@ -1,12 +1,12 @@
-# Relay for Windows
+# VECTOR for Windows
 
-A local clipboard manager for 64-bit Windows 10 and 11. It uses Rust and Win32/GDI and is based on the VaultClip functions by awmhathif (MIT). The dark panel uses a yellow accent (#FFD633), diagonal lines, and monospaced indexes. It does not require a background service, WebView, or .NET.
+A local clipboard manager for 64-bit Windows 10 and 11. It uses Rust and Win32/GDI and is based on the VaultClip functions by awmhathif (MIT). The dark panel uses an orange accent (#FF7733), category icons and monospaced metadata. It does not require a background service, WebView, or .NET.
 
 ## Installation and updates
 
-Pin anything important before closing Relay via F2 → About → Quit Relay. Only pins survive exit. For versions before 0.9.0, download and run the latest x64 installer once. Setup installs into `%LOCALAPPDATA%\Programs\Relay`. Uninstall through Windows Settings → Apps. Keep your data unless you want to remove pins and preferences.
+Pin anything important before closing VECTOR via F2 → About → Quit VECTOR. Only pins survive exit. For the first upgrade from Relay, quit Relay and run the VECTOR installer from https://github.com/VFadhila97/Vector/releases/latest. Existing pins and settings stay in the RelayClip profile. Setup installs into `%LOCALAPPDATA%\Programs\Vector`. Uninstall through Windows Settings → Apps. Keep your data unless you want to remove pins and preferences.
 
-Installed copies check GitHub daily by default. Disable this under F2 → About → Auto-update. Relay downloads a newer stable setup in the background and checks SHA-256 against SHA256SUMS.txt from the same HTTPS release. This verifies file integrity without a publisher signature. Relay verifies the file again and runs setup silently on the next full start. Opening the panel alone does not restart Relay. Clipboard contents stay local.
+Installed copies check GitHub daily by default. Disable this under F2 → About → Auto-update. VECTOR downloads a newer stable setup in the background and checks SHA-256 against SHA256SUMS.txt from the same HTTPS release. This verifies file integrity without a publisher signature. VECTOR verifies the file again and runs setup silently on the next full start. Opening the panel alone does not restart VECTOR. Clipboard contents stay local.
 
 For portable use, extract the ZIP to a permanent folder. Disable startup before moving the portable executable, then re-enable it from its new location.
 
@@ -18,58 +18,58 @@ The setup window combines Win + V, sign-in, desktop shortcut and automatic updat
 
 ## Files and videos
 
-Relay retains up to 256 paths per copy for local files and folders. Video extensions include MP4, MKV, MOV, AVI, WebM, M4V, WMV, MPEG, MPG, 3GP and TS. Keep the originals in place. Apps that offer a supported virtual video can supply the first matching stream. Relay stores temporary videos as unencrypted files under `%LOCALAPPDATA%\RelayClip\VideoCache` with a shared 100 MiB limit. Cleanup removes expired files older than 24 hours on a subsequent sweep. Temporary videos cannot be pinned. A URL stays a link. Relay cannot recover video bytes from an app that supplies only a thumbnail or link.
+VECTOR retains up to 256 paths per copy for local files and folders. Video extensions include MP4, MKV, MOV, AVI, WebM, M4V, WMV, MPEG, MPG, 3GP and TS. Keep the originals in place. Apps that offer a supported virtual video can supply the first matching stream. VECTOR stores temporary videos as unencrypted files under `%LOCALAPPDATA%\RelayClip\VideoCache` with a shared 100 MiB limit. Cleanup removes expired files older than 24 hours on a subsequent sweep. Temporary videos cannot be pinned. A URL stays a link. VECTOR cannot recover video bytes from an app that supplies only a thumbnail or link.
 
 ## Search, select and drag
 
-- Combine filters such as `#video @explorer`. Type `~clpm` for a case-insensitive, ordered match of “Clipboard Manager”. Use the right-click menu to filter by the source program. Relay keeps the program name in memory for the session when available. Pins do not persist it.
+- Combine filters such as `#video @explorer`. Type `~clpm` for a case-insensitive, ordered match of “Clipboard Manager”. Use the right-click menu to filter by the source program. VECTOR keeps the program name in memory for the session when available. Pins do not persist it.
 - Ctrl+click or Ctrl+Space selects an unpinned row. Press Delete to remove the selection or Esc to deselect. Ctrl+Z restores the last unpinned row or selection for up to 10 seconds. Undo ends on a new capture, hiding the panel, privacy mode or entering settings. Clear history and pinned deletions are permanent.
-- Drag a row into an application that accepts the corresponding Windows format. Dragging requests a copy. Drop files from Explorer onto Relay to add paths while capture is enabled.
-- Press F3 for a larger shell thumbnail when available. With previews enabled, Space opens the selected local video in its default player. Relay does not play media in the background or open web links automatically.
+- Drag a row into an application that accepts the corresponding Windows format. Dragging requests a copy. Drop files from Explorer onto VECTOR to add paths while capture is enabled.
+- Press F3 for a larger shell thumbnail when available. With previews enabled, Space opens the selected local video in its default player. VECTOR does not play media in the background or open web links automatically.
 
 ## Panel navigation
 
 - Click Search or press Ctrl+F. Use Ctrl+A to select and Ctrl+V to paste a query. Choose a filter or type #video or #file.
 - Right-click an item for actions. Press F7 on text to edit a draft. Ctrl+Enter pastes the draft and Esc cancels.
 
-- While Relay is open, Ctrl + Shift + V forces plain-text paste of a selected text clip even in copy-only mode. Images are ignored.
+- While VECTOR is open, Ctrl + Shift + V forces plain-text paste of a selected text clip even in copy-only mode. Images are ignored.
 - Search with #code or #color for common code prefixes and CSS hex colors. Three, six and eight hex digits are supported. Classification is heuristic.
 - Set history capacity and expiration in F2 → Data. Expiry runs at the next due item. Favorites are retained.
 - Large PNG-only copies stay compressed when smaller than their bitmap. Thumbnail, preview, paste and pin operations decode on demand. The history budget counts the full bitmap size. Pin files keep the previous format.
 
 
 - **F3** previews the selected image or the beginning of a text clip. Masked items and disabled thumbnails stay hidden. Press Esc to return.
-- **F4** hides the panel contents and pauses capture until you press F4 again or exit Relay. The previous pause preference still applies. Windows history remains independent.
+- **F4** hides the panel contents and pauses capture until you press F4 again or exit VECTOR. The previous pause preference still applies. Windows history remains independent.
 - Combine keywords with **#image**, **#text**, **#link** and **#pin**. Tab opens Favorites.
 - **F2 → About → Updates** checks immediately. In manual mode, Open takes you to the latest release.
 - Panel motion respects Windows animation settings. The entrance lasts 140 ms. Esc and the close button fade the panel out in 120 ms. Paste hides it immediately. Choose F2 → Display → Reduce motion to skip entrance and hover effects.
 
 
-Pause stops Relay from recording new items until you choose Resume. The Favorites tab shows only pinned items. Choose Pin or Unpin to change an item's status. The × on a row deletes the item. The × in the header hides the panel. Open Settings with F2.
+Pause stops VECTOR from recording new items until you choose Resume. The Favorites tab shows only pinned items. Choose Pin or Unpin to change an item's status. The × on a row deletes the item. The × in the header hides the panel. Open Settings with F2.
 
-A yellow line shows keyboard focus. A gray background marks the mouse target. The delete button turns red when the pointer is over it. A click is canceled if the mouse button is released outside the original target.
+An orange line shows keyboard focus. A gray background marks the mouse target. The delete button turns red when the pointer is over it. A click is canceled if the mouse button is released outside the original target.
 
 Test manually at Windows scaling levels of 100%, 125%, and 150%. Move the pointer from Pin to ×, then out of the panel. Drag the title, try releasing a click in the gap, and make sure keyboard navigation still works. The preview uses simulated data and fallback fonts.
 
 ## Replace Win + V
 
-1. Choose **Open Relay with Win + V** and optionally **Start at sign-in** in setup preferences. Change the shortcut later under F2 → General → Replace Win + V.
+1. Choose **Open VECTOR with Win + V** and optionally **Start at sign-in** in setup preferences. Change the shortcut later under F2 → General → Replace Win + V.
 2. Close Settings and the panel with Esc twice. In the destination app, press Win + V. The configured backup shortcut remains available.
-3. Turn the option off or choose F2 → Tentang (About) → Keluar dari Relay (Quit Relay) to restore the Windows Win + V shortcut. A saved, enabled option is applied again while Relay is running. Enable Mulai bersama Windows (Start with Windows) if you want it to start automatically.
+3. Turn the option off or choose F2 → Tentang (About) → Keluar dari VECTOR (Quit VECTOR) to restore the Windows Win + V shortcut. A saved, enabled option is applied again while VECTOR is running. Enable Mulai bersama Windows (Start with Windows) if you want it to start automatically.
 
-Relay does not change Windows history settings, shortcut registry entries, or the Explorer process. Windows Clipboard History may still record copies separately. The Windows Clipboard row in Privacy opens the Windows settings page. Do not enable another Win + V mapping at the same time.
+VECTOR does not change Windows history settings, shortcut registry entries, or the Explorer process. Windows Clipboard History may still record copies separately. The Windows Clipboard row in Privacy opens the Windows settings page. Do not enable another Win + V mapping at the same time.
 
-Relay first asks Windows for exclusive registration of Win + V. Windows reserves Win shortcuts and may refuse. In that case Relay uses its keyboard hook. The two input paths are mutually exclusive. F5 shows the configured route (Hotkey, Hook or Off), working set and a one-second CPU sample. This reports registration state, not proof that another window will pass keystrokes. The time in milliseconds beside the shortcut route measures handling the open message through the first paint request. It excludes input queue time, display latency and the rest of the animation. F6 reconnects on demand. Relay also reconnects once after resume.
+VECTOR first asks Windows for exclusive registration of Win + V. Windows reserves Win shortcuts and may refuse. In that case VECTOR uses its keyboard hook. The two input paths are mutually exclusive. F5 shows the configured route (Hotkey, Hook or Off), working set and a one-second CPU sample. This reports registration state, not proof that another window will pass keystrokes. The time in milliseconds beside the shortcut route measures handling the open message through the first paint request. It excludes input queue time, display latency and the rest of the animation. F6 reconnects on demand. VECTOR also reconnects once after resume.
 
-In hook mode, Relay retries registration when focus enters or leaves a recognized Task Manager or Argus process. This uses foreground events. Relay runs as the current user. Task Manager, Argus or other elevated windows may still receive the Windows shortcut. Use your configured backup (Ctrl + Alt + V by default) to open Relay. If automatic paste is blocked, use Ctrl + C in Relay and Ctrl + V in the target window. Relay does not request UIAccess or change UAC.
+In hook mode, VECTOR retries registration after focus settles when entering or leaving Task Manager or Argus. The current hook remains available until a replacement succeeds. F5 distinguishes a manager launch via Win + V from the backup shortcut. This uses foreground events. VECTOR runs as the current user. Task Manager, Argus or other elevated windows may still receive the Windows shortcut. Use your configured backup (Ctrl + Alt + V by default) to open VECTOR. If automatic paste is blocked, use Ctrl + C in VECTOR and Ctrl + V in the target window. VECTOR does not request UIAccess or change UAC.
 
-In hook mode a dedicated thread waits for Windows messages without polling. The WH_KEYBOARD_LL hook processes only physical transitions of the V key. It does not record typing. The code ignores synthetic input, skips combinations with Ctrl, Shift, or Alt, and holds repeated input until V is released. Like VaultClip, Relay sends a pair of virtual 0xE8 key events to avoid opening Start. After a message successfully enters Relay's queue, the V key is not passed to Windows, even if sending 0xE8 fails. If the message cannot enter the queue, the shortcut is passed to Windows. Apps with higher privileges or other mapping tools may affect the result.
+In hook mode a dedicated thread waits for Windows messages without polling. The WH_KEYBOARD_LL hook processes only physical transitions of the V key. It does not record typing. The code ignores synthetic input, skips combinations with Ctrl, Shift, or Alt, and holds repeated input until V is released. Like VaultClip, VECTOR sends a pair of virtual 0xE8 key events to avoid opening Start. After a message successfully enters VECTOR's queue, the V key is not passed to Windows, even if sending 0xE8 fails. If the message cannot enter the queue, the shortcut is passed to Windows. Apps with higher privileges or other mapping tools may affect the result.
 
-Test manually in Windows with Notepad. Check the left and right Win keys, hold V, release Win before V, and then try Ctrl + V, Win alone, and Win + E. Make sure only one panel appears, Start does not open after the combination, the setting remains saved after restarting, and the built-in Win + V shortcut works again after exiting. Compare Measure-Relay.ps1 with the option both enabled and disabled.
+Test manually in Windows with Notepad. Check the left and right Win keys, hold V, release Win before V, and then try Ctrl + V, Win alone, and Win + E. Make sure only one panel appears, Start does not open after the combination, the setting remains saved after restarting, and the built-in Win + V shortcut works again after exiting. Compare Measure-Vector.ps1 with the option both enabled and disabled.
 
 ## Position and settings
 
-Drag the RELAY area or the empty space between the logo and Pause. After releasing, the panel saves its position and uses Terakhir (Last position) mode. Press F2 or click Settings, then Tampilan (Display), to choose Dekat kursor (Near cursor) or Tengah layar (Center screen). Reset position places the panel in the center of the active monitor. If a monitor is disconnected, the position is limited to the available work area. The panel follows the selected size and monitor DPI.
+Drag the VECTOR area or the empty space between the logo and Pause. After releasing, the panel saves its position and uses Terakhir (Last position) mode. Press F2 or click Settings, then Tampilan (Display), to choose Dekat kursor (Near cursor) or Tengah layar (Center screen). Reset position places the panel in the center of the active monitor. If a monitor is disconnected, the position is limited to the available work area. The panel follows the selected size and monitor DPI.
 
 Click a row to change an option. Tab or the left and right arrow keys move between categories. ↑ and ↓ select a row, Enter changes an option, and Esc goes back. Settings are saved immediately to %LOCALAPPDATA%\RelayClip\settings.dat.
 
@@ -80,12 +80,12 @@ Click a row to change an option. Tab or the left and right arrow keys move betwe
 - Tampilan (Display) — position, behavior when focus changes, always-on-top, RAM samples, and thumbnails. The focus behavior and always-on-top options can be set separately. Settings remain open when focus changes.
 - Tentang (About) — version, update checks, automatic updates, data size, memory samples, data folder and exit. Previews are simulations with example data. RAM values shown in images are not measurements.
 
-## Using Relay
+## Using VECTOR
 
-1. Launch Relay from Start. For the portable ZIP, extract it first and open Relay.exe. Close the panel with Esc. Relay continues running without a tray icon. Run Relay.exe again to reopen the panel.
-2. Copy text, an image or a file. Press Win+V in the destination app or use your configured backup shortcut. If another app uses the shortcut, run Relay.exe --settings to change it.
-3. Type to search. Select an item with the arrow keys, mouse wheel, Home, or End. Click the row or press Enter to paste. If Relay cannot return focus or the destination app is running as administrator, paste manually with Ctrl+V.
-4. Click Pause to stop recording. To quit, press F2 → Tentang (About) → Keluar dari Relay (Quit Relay) or run Relay.exe --quit. For an installed copy, uninstall via Windows Settings → Apps. To remove a portable copy, disable Mulai bersama Windows (Start with Windows), quit Relay, and delete the program folder. Pinned items are stored separately.
+1. Launch VECTOR from Start. For the portable ZIP, extract it first and open Vector.exe. Close the panel with Esc. VECTOR continues running without a tray icon. Run Vector.exe again to reopen the panel.
+2. Copy text, an image or a file. Press Win+V in the destination app or use your configured backup shortcut. If another app uses the shortcut, run Vector.exe --settings to change it.
+3. Type to search. Select an item with the arrow keys, mouse wheel, Home, or End. Click the row or press Enter to paste. If VECTOR cannot return focus or the destination app is running as administrator, paste manually with Ctrl+V.
+4. Click Pause to stop recording. To quit, press F2 → Tentang (About) → Keluar dari VECTOR (Quit VECTOR) or run Vector.exe --quit. For an installed copy, uninstall via Windows Settings → Apps. To remove a portable copy, disable Mulai bersama Windows (Start with Windows), quit VECTOR, and delete the program folder. Pinned items are stored separately.
 
 | Key | Action |
 |---|---|
@@ -100,9 +100,9 @@ Click a row to change an option. Tab or the left and right arrow keys move betwe
 ## Limits and privacy
 
 - Monitoring starts when the app opens. The limits are 25 items and 48 MiB of combined raw data. Labels, temporary buffers, and Windows memory are outside these limits. A full pin store can prevent new items from being added.
-- Relay supports Unicode text up to 65,536 UTF-16 units and static PNG and common 24/32-bit DIB and DIBV5 images. Images take priority over text. Relay pastes images as BI_RGB bitmaps. Transparency may change. The default 40 MiB per item fits a 3840 × 2160 screenshot. A lower custom limit still applies. Large images and other formats may be skipped. Pasting uses one format, so rich text formatting is lost.
-- Regular history is lost when the process exits. Pins are encrypted with Windows DPAPI for the active account and stored in %LOCALAPPDATA%\RelayClip\pins.bin. Delete the data folder while Relay is stopped to remove pins. Old VaultClip archives are not migrated.
-- Relay checks Windows exclusion markers and some password-manager process names. Secrets copied from other sources may still be recorded. Use Pause before copying a secret. Cleanup applies only inside Relay. Windows Clipboard, Win+V history, and system sync are separate.
+- VECTOR supports Unicode text up to 65,536 UTF-16 units and static PNG and common 24/32-bit DIB and DIBV5 images. Images take priority over text. VECTOR pastes images as BI_RGB bitmaps. Transparency may change. The default 40 MiB per item fits a 3840 × 2160 screenshot. A lower custom limit still applies. Large images and other formats may be skipped. Pasting uses one format, so rich text formatting is lost.
+- Regular history is lost when the process exits. Pins are encrypted with Windows DPAPI for the active account and stored in %LOCALAPPDATA%\RelayClip\pins.bin. Delete the data folder while VECTOR is stopped to remove pins. Old VaultClip archives are not migrated.
+- VECTOR checks Windows exclusion markers and some password-manager process names. Secrets copied from other sources may still be recorded. Use Pause before copying a secret. Cleanup applies only inside VECTOR. Windows Clipboard, Win+V history, and system sync are separate.
 - The panel cannot be locked. Avoid copying sensitive content while capture is enabled.
 
 ## Verification
@@ -114,26 +114,26 @@ cargo test --locked
 cargo build --release --locked
 ~~~
 
-The local executable is written to target\release\relay-clip.exe. The Windows workflow includes DPAPI tests. GitHub Actions builds the release with MSVC and tests installation, reinstallation and removal.
+The local executable is written to target\release\vector-clip.exe. The Windows workflow includes DPAPI tests. GitHub Actions builds the release with MSVC and tests installation, reinstallation and removal.
 
-Test manually with Notepad, Paint and File Explorer. Copy an MP4, search #video and paste into a different folder. Check Unicode text and image pasting, search, Pause, and cleanup. Pin one item, quit Relay, and open it again. Only pinned items should remain.
+Test manually with Notepad, Paint and File Explorer. Copy an MP4, search #video and paste into a different folder. Check Unicode text and image pasting, search, Pause, and cleanup. Pin one item, quit VECTOR, and open it again. Only pinned items should remain.
 
 In the portable ZIP or source repository, run the following script from PowerShell while the panel is hidden, then repeat it while copying images. CPU use is normalized against the number of logical processors. The RAM peak comes from samples taken once per second. Compare private working set with the same metric in Task Manager. Total working set includes shared pages and private commit includes nonresident pages. Take a fresh baseline after startup activity settles, then repeat with the same clipboard history and scaling.
 
 ~~~powershell
-.\Measure-Relay.ps1 -Seconds 30
+.\Measure-Vector.ps1 -Seconds 30
 ~~~
 
 ## Windows position test
 
-Drag the panel to a second monitor and release it. Press Esc and open the panel again. Quit and restart Relay to check whether the position is saved. Disconnect the second monitor and reopen the panel. Also test cursor mode, center-screen mode, focus behavior, backup restore with sample data, and startup at sign-in. Local tests cover position calculations and serialization. Dragging, hotkeys, startup, DPAPI, and actual RAM/CPU use still need direct testing on Windows.
+Drag the panel to a second monitor and release it. Press Esc and open the panel again. Quit and restart VECTOR to check whether the position is saved. Disconnect the second monitor and reopen the panel. Also test cursor mode, center-screen mode, focus behavior, backup restore with sample data, and startup at sign-in. Local tests cover position calculations and serialization. Dragging, hotkeys, startup, DPAPI, and actual RAM/CPU use still need direct testing on Windows.
 
 ## No-tray controls
 
-Run Relay.exe again to open the active instance. The --settings argument opens Settings, --quit stops Relay, and --background starts Relay in hidden mode. The older --tray argument is only an alias for --background. Old startup entries continue to work if the executable location is unchanged. Before testing, close VaultClip and older Relay versions.
+Run Vector.exe again to open the active instance. The --settings argument opens Settings, --quit stops VECTOR, and --background starts VECTOR in hidden mode. The older --tray argument is only an alias for --background. Old startup entries continue to work if the executable location is unchanged. Before testing, close VaultClip and older VECTOR versions.
 
-For a portable copy, compare `Get-FileHash .\Relay.exe -Algorithm SHA256` with SHA256SUMS in the extracted folder. For the installer, compare the downloaded setup file with its entry in SHA256SUMS.txt from the same release. The binaries are unsigned.
+For a portable copy, compare `Get-FileHash .\Vector.exe -Algorithm SHA256` with SHA256SUMS in the extracted folder. For the installer, compare the downloaded setup file with its entry in SHA256SUMS.txt from the same release. The binaries are unsigned.
 
 ## License and notices
 
-Both packages include LICENSE for Relay and THIRD-PARTY-NOTICES.txt for upstream code and dependencies.
+Both packages include LICENSE for VECTOR and THIRD-PARTY-NOTICES.txt for upstream code and dependencies.

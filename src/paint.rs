@@ -8,7 +8,7 @@ fn release_surface() {
 }
 struct Canvas(
     HDC,
-    RefCell<[HFONT; 22]>,
+    RefCell<[HFONT; 23]>,
     RECT,
     HBITMAP,
     HGDIOBJ,
@@ -56,7 +56,7 @@ unsafe fn paint(w: HWND) {
             let old = SelectObject(mem, bmp);
             *buf = Some(Canvas(
                 mem,
-                RefCell::new([nil(); 22]),
+                RefCell::new([nil(); 23]),
                 zeroed(),
                 bmp,
                 old,

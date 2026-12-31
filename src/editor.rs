@@ -116,7 +116,7 @@ impl App {
                 WS_VSCROLL | (ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN) as u32,
             )
         } else {
-            (43, 70, 310, 23, ES_AUTOHSCROLL as u32)
+            (47, 70, 306, 23, ES_AUTOHSCROLL as u32)
         };
         let e = CreateWindowExW(
             0,
@@ -151,7 +151,7 @@ impl App {
                 e,
                 EM_SETCUEBANNER,
                 1,
-                wide(self.p.tr("Search", "Cari")).as_ptr() as isize,
+                wide(self.p.tr("Search history", "Cari riwayat")).as_ptr() as isize,
             );
         }
         ShowWindow(e, SW_SHOW);

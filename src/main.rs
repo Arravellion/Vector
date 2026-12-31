@@ -7,7 +7,7 @@ fn main() {
 }
 #[cfg(not(windows))]
 fn main() {
-    println!("Relay requires Windows x64")
+    println!("VECTOR requires Windows x64")
 }
 
 include!("geometry.rs");

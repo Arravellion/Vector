@@ -160,7 +160,7 @@ fn cache_remaining(dir: &std::path::Path) -> Option<u64> {
             continue;
         }
         let name = e.file_name().to_string_lossy().into_owned();
-        if name.starts_with("Relay-")
+        if (name.starts_with("Vector-") || name.starts_with("Relay-"))
             && video_ext(&name).is_some()
             && meta
                 .modified()
@@ -196,7 +196,7 @@ unsafe fn stream_video(req: VideoRequest) -> Option<Clip> {
     let medium = get_medium(&obj, req.format, req.index, 5)
         .or_else(|| get_medium(&obj, req.format, req.index, 1))?;
     let path = dir.join(format!(
-        "Relay-{}-{}-{}.{}",
+        "Vector-{}-{}-{}.{}",
         now(),
         std::process::id(),
         req.sequence,

@@ -1,28 +1,34 @@
-[![Relay — Download the latest stable release for Windows x64](docs/relay-header.svg)](https://github.com/VFadhila97/Relay/releases/latest)
+[![VECTOR — Download the latest stable release for Windows x64](docs/Vector-header.svg)](https://github.com/VFadhila97/Vector/releases/latest)
 
-[![GitHub Actions](https://img.shields.io/github/actions/workflow/status/VFadhila97/Relay/windows.yml?branch=main&style=flat-square&label=build&labelColor=25282d)](https://github.com/VFadhila97/Relay/actions/workflows/windows.yml)
-[![Latest stable version](https://img.shields.io/github/v/release/VFadhila97/Relay?style=flat-square&label=release&labelColor=25282d&color=615d00)](https://github.com/VFadhila97/Relay/releases/latest)
-[![Total release asset downloads](https://img.shields.io/github/downloads/VFadhila97/Relay/total?style=flat-square&label=asset%20downloads&labelColor=25282d&color=38414a)](https://github.com/VFadhila97/Relay/releases)
+[![GitHub Actions](https://img.shields.io/github/actions/workflow/status/VFadhila97/Vector/windows.yml?branch=main&style=flat-square&label=build&labelColor=25282d)](https://github.com/VFadhila97/Vector/actions/workflows/windows.yml)
+[![Latest stable version](https://img.shields.io/github/v/release/VFadhila97/Vector?style=flat-square&label=release&labelColor=25282d&color=C34F17)](https://github.com/VFadhila97/Vector/releases/latest)
+[![Total release asset downloads](https://img.shields.io/github/downloads/VFadhila97/Vector/total?style=flat-square&label=asset%20downloads&labelColor=25282d&color=38414a)](https://github.com/VFadhila97/Vector/releases)
 [![MIT license](https://img.shields.io/badge/license-MIT-38414a?style=flat-square&labelColor=25282d)](LICENSE)
 
-# Relay
+# VECTOR
+
+![VECTOR clipboard and installer design preview](docs/Vector-preview.png)
+
+*Design reference. Actual layout follows Windows scaling and language settings.*
 
 **Win + V** opens your clipboard history on Windows 10 and 11 x64. Type to search, select a match and press **Enter** to paste it into the previous app.
 
-[Download for Windows](https://github.com/VFadhila97/Relay/releases/latest) · [User guide](docs/GUIDE.md) · [Changelog](CHANGELOG.md)
+[Download for Windows](https://github.com/VFadhila97/Vector/releases/latest) · [User guide](docs/GUIDE.md) · [Changelog](CHANGELOG.md)
 
 ## 01 // Install
 
+**Moving from Relay?** Pin important clips, quit Relay, then run the [Vector x64 installer](https://github.com/VFadhila97/Vector/releases/latest). Setup recognizes the standard per-user installation. It shares the existing `RelayClip` profile for encrypted pins, backups and preferences. Older portable copies need to be closed before opening VECTOR.
+
 1. Download the x64 setup and `SHA256SUMS.txt` from the same release. Verify the installer before opening it.
-2. If Relay is running, pin important clips and choose **F2 → About → Quit Relay**. Unpinned history ends with the session.
-3. Run setup. Choose **Open Relay with Win + V**, sign-in behavior and desktop shortcut. Setup installs under `%LOCALAPPDATA%\Programs\Relay` for the current user.
+2. If VECTOR is running, pin important clips and choose **F2 → About → Quit VECTOR**. Unpinned history ends with the session.
+3. Run setup. Choose **Open with Win + V**, sign-in behavior and desktop shortcut. Setup installs under `%LOCALAPPDATA%\Programs\Vector` for the current user.
 
 | Package | Updates |
 | --- | --- |
-| Installer | Checks GitHub daily by default. A verified update installs the next time Relay starts after a full exit. |
-| Portable ZIP | Extract to a permanent folder. Quit Relay before replacing files manually. |
+| Installer | Checks GitHub daily by default. A verified update installs the next time VECTOR starts after a full exit. |
+| Portable ZIP | Extract to a permanent folder. Quit VECTOR before replacing files manually. |
 
-Manage updates under **F2 → About → Auto-update**. Versions before 0.9.0 need one manual upgrade. The SHA-256 file verifies integrity against the same release. The binaries are unsigned.
+Manage updates under **F2 → About → Auto-update**. For the transition from Relay, install VECTOR manually once. The old updater can reject the new GitHub address. The SHA-256 file verifies integrity against the same release. The binaries are unsigned.
 
 <details>
 <summary>Verify your download in PowerShell</summary>
@@ -45,14 +51,14 @@ Write-Output 'SHA-256 verified'
 
 ## 02 // Search and paste
 
-| Filter | What Relay keeps |
+| Filter | What VECTOR keeps |
 | --- | --- |
 | `#text` · `#link` · `#code` · `#color` | Plain text, links, code snippets and hex colors |
 | `#image` | Screenshots and supported PNG, DIB and DIBV5 images |
 | `#file` | References to files and folders. Keep originals in place. |
 | `#video` | Recognized video paths, supported temporary video streams and links with video extensions |
 
-Try `@explorer #video` for Explorer videos or `~clpm` to find “Clipboard Manager” by letters in order. Use `#video capture` to narrow the results. If a browser or chat app shares only a link or thumbnail, Relay retains the available data. It cannot retrieve the video from that link.
+Try `@explorer #video` for Explorer videos or `~clpm` to find “Clipboard Manager” by letters in order. Use `#video capture` to narrow the results. If a browser or chat app shares only a link or thumbnail, VECTOR retains the available data. It cannot retrieve the video from that link.
 
 ## 03 // Keyboard controls
 
@@ -73,17 +79,17 @@ Try `@explorer #video` for Explorer videos or `~clpm` to find “Clipboard Manag
 | **F5** · **F6** | Sample CPU and RAM · reconnect shortcuts |
 | **Ctrl + Enter** · **Esc** | Paste an edited draft · cancel editing |
 
-**Win + V** is enabled on fresh profiles. For existing profiles, select the Win + V option in Setup or enable **F2 → General → Replace Win + V**. Turn it off or quit Relay to restore the Windows shortcut. Task Manager and other elevated apps may still open Windows clipboard history.
+**Win + V** is enabled on fresh profiles. For existing profiles, select the Win + V option in Setup or enable **F2 → General → Replace Win + V**. Turn it off or quit VECTOR to restore the Windows shortcut. If Windows handles the shortcut in an elevated app, use **Ctrl + Alt + V** and press **F5** to check the input route. Automatic paste into elevated windows may also be blocked.
 
 Drag a clip to a compatible window to copy it. Drop files onto the open panel to add their paths. Drag the header to save a position. **F2 → Display → Panel size** cycles through Compact (default), Medium and Large. **F2 → General → Language** switches between English and Bahasa Indonesia immediately.
 
 ## 04 // Local storage
 
-- **Session history** holds up to 25 items or 48 MiB of clipboard data. Unpinned items disappear when Relay exits.
-- **Pins and backups** use Windows DPAPI under your Windows account. Relay stores them in `%LOCALAPPDATA%\RelayClip`.
+- **Session history** holds up to 25 items or 48 MiB of clipboard data. Unpinned items disappear when VECTOR exits.
+- **Pins and backups** use Windows DPAPI under your Windows account. VECTOR stores them in `%LOCALAPPDATA%\RelayClip`.
 - **Temporary videos** share a separate 100 MiB disk cache in `%LOCALAPPDATA%\RelayClip\VideoCache`. These files are unencrypted. Cleanup removes files older than 24 hours on a subsequent sweep.
 - **History limits** cover clipboard data only. Use F5 to sample actual process memory. Windows clipboard history and sync have separate settings.
-- **Pause** stops new captures in Relay. Use it before copying sensitive information. Preview masking alone does not prevent storage.
+- **Pause** stops new captures in VECTOR. Use it before copying sensitive information. Preview masking alone does not prevent storage.
 
 ## 05 // Build
 
@@ -92,15 +98,15 @@ Use stable Rust with the x64 MSVC toolchain, Visual Studio C++ Build Tools, and 
 ```powershell
 cargo test --locked
 cargo build --release --locked
-.\target\release\relay-clip.exe
+.\target\release\vector-clip.exe
 ```
 
-[GitHub Actions](.github/workflows/windows.yml) tests and builds Relay on Windows. Pushing a version tag such as `v1.2.3` publishes a per-user installer, portable ZIP and SHA-256 checksums. Tags such as `v1.2.3-rc.1` publish prereleases.
+[GitHub Actions](.github/workflows/windows.yml) tests and builds VECTOR on Windows. Pushing a version tag such as `v1.2.3` publishes a per-user installer, portable ZIP and SHA-256 checksums. Tags such as `v1.2.3-rc.1` publish prereleases.
 
 ## 06 // License and credits
 
-Relay is distributed under the [MIT License](LICENSE). Clipboard functionality builds on VaultClip by awmhathif. Both packages include [third-party notices](THIRD-PARTY-NOTICES.txt).
+VECTOR is distributed under the [MIT License](LICENSE). Clipboard functionality builds on VaultClip by awmhathif. Both packages include [third-party notices](THIRD-PARTY-NOTICES.txt).
 
 ---
 
-**RELAY** · [VFadhila97](https://github.com/VFadhila97) · [MIT License](LICENSE)
+**VECTOR** · [VFadhila97](https://github.com/VFadhila97) · [MIT License](LICENSE)

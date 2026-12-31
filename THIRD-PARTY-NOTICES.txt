@@ -1,7 +1,7 @@
-Relay | Third-party notices
+VECTOR | Third-party notices
 ===========================
 
-Relay builds on clipboard functionality from VaultClip by awmhathif (MIT).
+VECTOR builds on clipboard functionality from VaultClip by awmhathif (MIT).
 The MIT terms are reproduced in the accompanying LICENSE file.
 
 Rust dependencies for Windows x64

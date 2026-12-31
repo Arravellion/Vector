@@ -5,8 +5,8 @@ fn installed() -> bool {
     let Some(root) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) else {
         return false;
     };
-    let dir = root.join("Programs").join("Relay");
-    std::env::current_exe().is_ok_and(|p| p == dir.join("Relay.exe"))
+    let dir = root.join("Programs").join("Vector");
+    std::env::current_exe().is_ok_and(|p| p == dir.join("Vector.exe"))
         && dir.join("Uninstall.exe").is_file()
 }
 fn auto_enabled() -> bool {
@@ -22,7 +22,7 @@ impl Drop for Internet {
 }
 unsafe fn fetch(url: &str, cap: usize) -> Option<(String, Vec<u8>)> {
     let h = InternetOpenW(
-        wide(concat!("Relay/", env!("CARGO_PKG_VERSION"))).as_ptr(),
+        wide(concat!("VECTOR/", env!("CARGO_PKG_VERSION"))).as_ptr(),
         INTERNET_OPEN_TYPE_PRECONFIG,
         nil(),
         nil(),
@@ -82,7 +82,7 @@ unsafe fn fetch(url: &str, cap: usize) -> Option<(String, Vec<u8>)> {
     }
     let final_url = String::from_utf16(&address[..address.iter().position(|&c| c == 0)?]).ok()?;
     if ![
-        "https://github.com/VFadhila97/Relay/releases/",
+        "https://github.com/VFadhila97/Vector/releases/",
         "https://release-assets.githubusercontent.com/",
         "https://objects.githubusercontent.com/",
     ]
@@ -134,15 +134,15 @@ unsafe fn matches_setup(data: &[u8], digest: &str) -> bool {
 }
 unsafe fn check_version(auto: bool) -> Option<usize> {
     let (url, _) = fetch(RELEASES, 0)?;
-    let ver = url.strip_prefix("https://github.com/VFadhila97/Relay/releases/tag/v")?;
+    let ver = url.strip_prefix("https://github.com/VFadhila97/Vector/releases/tag/v")?;
     if !newer_release(ver) {
         return version(ver).map(|_| 1);
     }
     if !auto || !auto_enabled() {
         return Some(2);
     }
-    let root = format!("https://github.com/VFadhila97/Relay/releases/download/v{ver}");
-    let name = format!("Relay-Setup-{ver}-x64.exe");
+    let root = format!("https://github.com/VFadhila97/Vector/releases/download/v{ver}");
+    let name = format!("Vector-Setup-{ver}-x64.exe");
     let (_, manifest) = fetch(&format!("{root}/SHA256SUMS.txt"), 8192)?;
     let digest = checksum_line(std::str::from_utf8(&manifest).ok()?, &name)?;
     let (_, setup) = fetch(&format!("{root}/{name}"), MAX_SETUP)?;
@@ -181,7 +181,7 @@ unsafe fn apply_pending(background: bool) -> Option<()> {
         let _ = fs::remove_file(marker);
         return None;
     }
-    let exe = auxiliary("Relay-upgrade.exe")?;
+    let exe = auxiliary("Vector-upgrade.exe")?;
     fs::rename(&pkg, &exe).ok()?;
     let _lock = fs::OpenOptions::new()
         .read(true)

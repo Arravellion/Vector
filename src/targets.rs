@@ -30,9 +30,10 @@ impl Hit {
     fn area(self, page: usize) -> Area {
         match self {
             Self::None => Area(0, 0, 0, 0),
-            Self::Drag => Area(1, 1, 184, 50),
-            Self::Pause => Area(185, 8, 82, 36),
-            Self::Settings | Self::Back => Area(273, 8, 86, 36),
+            Self::Drag => Area(1, 1, 260, 50),
+            Self::Pause => Area(266, 8, 42, 36),
+            Self::Settings => Area(316, 8, 42, 36),
+            Self::Back => Area(273, 8, 86, 36),
             Self::Close => Area(367, 8, 36, 36),
             Self::Search => Area(16, 62, 348, 36),
             Self::Filter => Area(182, 101, 86, 33),
@@ -160,13 +161,13 @@ mod target_tests {
     fn header() {
         let mut v = View::default();
         assert_eq!(v.hit(90, 24), Drag);
-        assert_eq!(v.hit(194, 22), Pause);
-        assert_eq!(v.hit(269, 20), None);
+        assert_eq!(v.hit(284, 22), Pause);
+        assert_eq!(v.hit(311, 20), None);
         assert_eq!(v.hit(322, 24), Settings);
         assert_eq!(v.hit(402, 43), Close);
         assert_eq!(v.hit(407, 2), None);
         v.settings = true;
-        assert_eq!(v.hit(194, 22), None);
+        assert_eq!(v.hit(284, 22), Back);
         assert_eq!(v.hit(322, 24), Back);
     }
     #[test]

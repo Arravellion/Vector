@@ -72,8 +72,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "relay-clip"
-version = "0.10.0"
+name = "vector-clip"
+version = "1.0.0"
 dependencies = [
  "png",
  "windows-sys",

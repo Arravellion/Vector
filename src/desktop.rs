@@ -22,7 +22,7 @@ fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()
 }
 unsafe fn alert(s: &str) {
-    MessageBoxW(nil(), wide(s).as_ptr(), w!("Relay"), MB_ICONWARNING);
+    MessageBoxW(nil(), wide(s).as_ptr(), w!("VECTOR"), MB_ICONWARNING);
 }
 fn path() -> Option<PathBuf> {
     Some(
@@ -330,6 +330,7 @@ struct App {
     cpu_start: Option<(std::time::Instant, u64)>,
     cpu: Option<f64>,
     open_ms: Option<u128>,
+    manager_target: bool,
     hover_start: Option<std::time::Instant>,
     animate: bool,
     defer_thumbs: bool,
@@ -409,6 +410,7 @@ impl App {
         KillTimer(w, 2);
         self.pending = 0;
         self.target = GetForegroundWindow();
+        self.manager_target = shortcut::is_manager(self.target);
         self.file_details.clear();
         self.preview = false;
         self.query.clear();
@@ -467,6 +469,19 @@ impl App {
             }
         }
         ShowWindow(w, SW_SHOWNOACTIVATE);
+        // Keep the panel visible over a topmost task manager without changing
+        // the elevation level or injecting any input into it.
+        if self.manager_target {
+            SetWindowPos(
+                w,
+                HWND_TOPMOST,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            );
+        }
         SetForegroundWindow(w);
         SetFocus(w);
         PostMessageW(w, AFTER_OPEN, 0, 0);
@@ -988,8 +1003,8 @@ impl App {
                 self.newer = k == 2;
                 self.status = match k {
                     3 => self.p.tr(
-                        "Ready · Reopen Relay to update",
-                        "Siap · Buka ulang Relay untuk update",
+                        "Ready · Reopen VECTOR to update",
+                        "Siap · Buka ulang VECTOR untuk update",
                     ),
                     1 => self.p.tr("Up to date", "Versi terbaru"),
                     2 => self.p.tr(
@@ -1268,9 +1283,29 @@ impl Canvas {
                 return;
             }
             let mut fonts = self.1.borrow_mut();
-            let f = &mut fonts[size as usize];
+            let symbol = s.starts_with(|c: char| (''..='').contains(&c));
+            let f = &mut fonts[if symbol { 22 } else { size as usize }];
             if f.is_null() {
-                *f = font(self.0, size, self.5);
+                *f = if symbol {
+                    CreateFontW(
+                        -px(17, self.5),
+                        0,
+                        0,
+                        0,
+                        400,
+                        0,
+                        0,
+                        0,
+                        1,
+                        0,
+                        0,
+                        5,
+                        0,
+                        w!("Segoe MDL2 Assets"),
+                    )
+                } else {
+                    font(self.0, size, self.5)
+                };
             }
             let old = SelectObject(self.0, *f);
             SetTextColor(self.0, color(c));
@@ -1379,6 +1414,15 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
             return HTCLIENT as isize;
         }
         shortcut::ROUTE_CHANGED => {
+            // Coalesce foreground changes and re-arm after the target has settled.
+            KillTimer(w, 14);
+            if !shortcut::registered() {
+                SetTimer(w, 14, if k == 1 { 180 } else { 70 }, None);
+            }
+            return 0;
+        }
+        WM_TIMER if k == 14 => {
+            KillTimer(w, 14);
             if !shortcut::registered()
                 && STATE.with(|s| s.try_borrow().is_ok_and(|a| a.p.v[5] == 1))
             {
@@ -1557,6 +1601,9 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
             STATE.with(|s| {
                 if let Ok(mut a) = s.try_borrow_mut() {
                     a.event(w, m, k, l);
+                    if open.is_some() && matches!(m, WIN_V | WM_HOTKEY) && IsWindowVisible(w) != 0 {
+                        shortcut::record(a.manager_target, m == WIN_V || k == 2);
+                    }
                     if !a.edit.is_null()
                         && (a.privacy || a.settings_open || a.preview || IsWindowVisible(w) == 0)
                     {
@@ -1668,8 +1715,8 @@ pub unsafe fn run() {
     let handle = CreateMutexW(nil(), 0, w!("Local\\RelayClip.Singleton.v3"));
     if handle.is_null() {
         alert(alert_text(
-            "Relay could not start this session.",
-            "Relay tidak dapat memulai sesi.",
+            "VECTOR could not start this session.",
+            "VECTOR tidak dapat memulai sesi.",
         ));
         return;
     }
@@ -1756,7 +1803,7 @@ pub unsafe fn run() {
     let w = CreateWindowExW(
         WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
         id,
-        w!("Relay"),
+        w!("VECTOR"),
         WS_POPUP | WS_CLIPCHILDREN,
         0,
         0,
@@ -1768,7 +1815,10 @@ pub unsafe fn run() {
         nil(),
     );
     if w.is_null() || AddClipboardFormatListener(w) == 0 {
-        alert(alert_text("Could not start Relay.", "Gagal memulai Relay."));
+        alert(alert_text(
+            "Could not start VECTOR.",
+            "Gagal memulai VECTOR.",
+        ));
         return;
     }
     DragAcceptFiles(w, 1);
@@ -1781,8 +1831,8 @@ pub unsafe fn run() {
     let registered = hotkey(w, shortcut);
     if !registered {
         alert(alert_text(
-            "Shortcut in use. Open Relay.exe or change the shortcut in Settings.",
-            "Shortcut sudah dipakai. Buka Relay.exe atau ganti shortcut di Settings.",
+            "Shortcut in use. Open Vector.exe or change the shortcut in Settings.",
+            "Shortcut sudah dipakai. Buka Vector.exe atau ganti shortcut di Settings.",
         ));
     }
     if override_win_v && !shortcut::apply(w, true) {
@@ -1821,7 +1871,7 @@ fn dpapi_round_trip() {
 #[cfg(test)]
 #[test]
 fn panel_toggle_windows() {
-    if std::env::var_os("RELAY_TEST_PANEL").is_none() {
+    if std::env::var_os("VECTOR_TEST_PANEL").is_none() {
         return;
     }
     unsafe {
@@ -1829,12 +1879,12 @@ fn panel_toggle_windows() {
         wc.lpfnWndProc = Some(proc);
         wc.hInstance = GetModuleHandleW(nil());
         assert!(!LoadIconW(wc.hInstance, 101usize as *const u16).is_null());
-        wc.lpszClassName = w!("Relay.TestPanel.v3");
+        wc.lpszClassName = w!("VECTOR.TestPanel.v3");
         assert_ne!(RegisterClassW(&wc), 0);
         let w = CreateWindowExW(
             WS_EX_TOOLWINDOW,
             wc.lpszClassName,
-            w!("Relay test"),
+            w!("VECTOR test"),
             WS_POPUP,
             0,
             0,
@@ -1926,14 +1976,14 @@ fn panel_toggle_windows() {
 // Opt in only on the isolated CI desktop. The fixture owns that clipboard.
 #[test]
 fn image_clipboard_windows() {
-    if std::env::var_os("RELAY_TEST_CLIPBOARD").is_none() {
+    if std::env::var_os("VECTOR_TEST_CLIPBOARD").is_none() {
         return;
     }
     unsafe {
         let w = CreateWindowExW(
             0,
             w!("STATIC"),
-            w!("Relay capture test"),
+            w!("VECTOR capture test"),
             WS_POPUP,
             0,
             0,

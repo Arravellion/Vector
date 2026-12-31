@@ -2,7 +2,7 @@
   "version": "2.0.0",
   "tasks": [
     {
-      "label": "Relay: Build release",
+      "label": "VECTOR: Build release",
       "type": "process",
       "command": "cargo",
       "args": ["build", "--locked", "--release"],
@@ -10,7 +10,7 @@
       "problemMatcher": []
     },
     {
-      "label": "Relay: Test",
+      "label": "VECTOR: Test",
       "type": "process",
       "command": "cargo",
       "args": ["test", "--locked"],
@@ -18,17 +18,17 @@
       "problemMatcher": []
     },
     {
-      "label": "Relay: Run",
+      "label": "VECTOR: Run",
       "type": "process",
       "command": "cargo",
       "args": ["run", "--locked", "--release"],
       "problemMatcher": []
     },
     {
-      "label": "Relay: Measure idle (30s)",
+      "label": "VECTOR: Measure idle (30s)",
       "type": "process",
       "command": "powershell.exe",
-      "args": ["-NoProfile", "-File", "${workspaceFolder}\\Measure-Relay.ps1", "-Seconds", "30"],
+      "args": ["-NoProfile", "-File", "${workspaceFolder}\\Measure-Vector.ps1", "-Seconds", "30"],
       "problemMatcher": []
     }
   ]

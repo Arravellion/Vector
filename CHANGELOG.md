@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.0
+
+- Relay becomes VECTOR. The installer preserves the local clipboard profile and startup preference.
+- Add the orange V mark, new clipboard controls, category icons, bilingual setup and updated documentation.
+- Keep the existing keyboard route active during task-manager transitions. Retry registration after focus settles and show shortcut diagnostics under F5.
+- Use the Vector GitHub release channel. Upgrade from Relay manually once if its update check rejects the renamed repository.
+
 ## 0.10.0
 
 - Replace the old wizard with a single dark, DPI-aware setup window in English and Indonesian. Review all preferences and upgrade versions together.

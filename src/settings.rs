@@ -287,7 +287,7 @@ impl App {
                     );
                 } else {
                     self.status = if n == 1 {
-                        self.p.tr("Win + V opens Relay", "Win + V membuka Relay")
+                        self.p.tr("Win + V opens VECTOR", "Win + V membuka VECTOR")
                     } else {
                         self.p
                             .tr("Windows handles Win + V", "Win + V kembali ke Windows")
@@ -532,7 +532,7 @@ fn exclusion_cache_handles_edit_read_error_and_removal() {
     assert!(cache.names.is_empty());
 }
 const UPDATE_DONE: u32 = WM_APP + 7;
-const RELEASES: &str = "https://github.com/VFadhila97/Relay/releases/latest";
+const RELEASES: &str = "https://github.com/VFadhila97/Vector/releases/latest";
 include!("updater.rs");
 unsafe fn cpu_ticks() -> Option<u64> {
     let (mut a, mut b, mut k, mut u) = (zeroed(), zeroed(), zeroed(), zeroed());
