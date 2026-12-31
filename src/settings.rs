@@ -226,9 +226,17 @@ impl App {
             return;
         }
         let confirmed = self.ask.take() == Some(i);
-        if matches!(i, 31 | 32) {
+        if matches!(i, 31 | 32 | 36) {
             let mut next = self.p.clone();
-            if i == 31 {
+            if i == 36 {
+                next.remember = !next.remember;
+                if !next.remember && purge_session().is_none() {
+                    self.status = self
+                        .p
+                        .tr("Cannot remove saved history", "Gagal menghapus riwayat");
+                    return;
+                }
+            } else if i == 31 {
                 next.indonesian = !next.indonesian;
             } else {
                 next.panel_size = (next.panel_size + 1) % 3;

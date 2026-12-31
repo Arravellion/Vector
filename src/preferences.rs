@@ -20,22 +20,30 @@ struct Prefs {
     placed: bool,
     indonesian: bool,
     panel_size: usize,
+    remember: bool,
 }
 impl Prefs {
     fn bytes(&self) -> Vec<u8> {
-        let mut out = b"RLY3".to_vec();
+        let mut out = b"RLY4".to_vec();
         out.extend(self.v.map(|n| n as u8));
         out.extend(self.x.to_le_bytes());
         out.extend(self.y.to_le_bytes());
         out.push(self.placed as u8);
-        out.extend([self.indonesian as u8, self.panel_size as u8]);
+        out.extend([
+            self.indonesian as u8,
+            self.panel_size as u8,
+            self.remember as u8,
+        ]);
         out
     }
     fn parse(b: &[u8]) -> Option<Self> {
         let mut p = Self::default();
         match (b.get(..4)?, b.len()) {
             (b"RLY2", 37) => {}
-            (b"RLY3", 39) if b[37] <= 1 && b[38] < 3 => {
+            (b"RLY3", 39) | (b"RLY4", 40)
+                if b[37] <= 1 && b[38] < 3 && b.get(39).is_none_or(|&v| v < 2) =>
+            {
+                p.remember = b.get(39) == Some(&1);
                 p.indonesian = b[37] == 1;
                 p.panel_size = b[38] as usize;
             }
@@ -189,7 +197,7 @@ fn menu_items(page: usize) -> &'static [usize] {
     match page {
         0 => &[5, 0, 1, 2, 3, 4, 31],
         1 => &[6, 7, 8, 9, 10, 11, 30],
-        2 => &[12, 13, 14, 15, 16, 17],
+        2 => &[12, 13, 14, 15, 36, 16, 17],
         3 => &[32, 18, 19, 20, 21, 22, 23, 34],
         _ => &[24, 25, 26, 27, 33, 35, 28, 29],
     }

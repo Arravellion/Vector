@@ -33,6 +33,7 @@ struct Clip {
     data: Arc<Payload>,
     label: Arc<str>,
     pin: bool,
+    collection: u8,
     created: u64,
     private: bool,
     source: Option<Arc<str>>,
@@ -89,6 +90,7 @@ impl Clip {
             format,
             data: Arc::new(Payload::new(data)),
             source: None,
+            collection: 0,
             private: format == 13 && sensitive(&label),
             created: now(),
             label: label.into(),
@@ -142,6 +144,7 @@ impl History {
         if let Some(i) = duplicate {
             let old = self.0.remove(i);
             clip.pin = old.pin;
+            clip.collection = old.collection;
             clip.data = old.data;
             clip.label = old.label;
         }
@@ -150,28 +153,73 @@ impl History {
         true
     }
     fn encode(&self) -> Option<Vec<u8>> {
-        let mut b = b"RLY1".to_vec();
-        for c in self.0.iter().filter(|c| c.pin) {
-            b.push(c.format as u8);
+        self.archive(false)
+    }
+    fn archive(&self, session: bool) -> Option<Vec<u8>> {
+        let mut b = if session { b"VCH2" } else { b"VCP2" }.to_vec();
+        for c in &self.0 {
+            if session {
+                if c.pin
+                    || c.private
+                    || !matches!(c.format, 8 | 13)
+                    || b.len() + 14 + c.data.len() > 4 * MB
+                {
+                    continue;
+                }
+            } else if !c.pin {
+                continue;
+            }
+            b.extend([c.format as u8, c.collection]);
+            b.extend(c.created.to_le_bytes());
             b.extend((c.data.len() as u32).to_le_bytes());
             c.data.read(|data| b.extend_from_slice(data))?;
         }
         Some(b)
     }
     fn decode(b: &[u8]) -> Option<Self> {
-        let mut b = b.strip_prefix(b"RLY1")?;
+        Self::unpack(b, false)
+    }
+    fn unpack(b: &[u8], session: bool) -> Option<Self> {
+        if session && b.len() > 4 * MB {
+            return None;
+        }
+        let legacy = !session && b.starts_with(b"RLY1");
+        let mut b = if legacy {
+            &b[4..]
+        } else {
+            b.strip_prefix(if session { b"VCH2" } else { b"VCP2" })?
+        };
         let mut h = Self::default();
         let mut size = 0;
         while !b.is_empty() {
-            let n = u32::from_le_bytes(b.get(1..5)?.try_into().ok()?) as usize;
+            let format = b[0] as u32;
+            let (collection, created) = if legacy {
+                (0, now())
+            } else {
+                let group = *b.get(1)?;
+                if group > 3 || session && (group != 0 || !matches!(format, 8 | 13)) {
+                    return None;
+                }
+                let timestamp = u64::from_le_bytes(b.get(2..10)?.try_into().ok()?);
+
+                (group, timestamp.min(now()))
+            };
+            let offset = if legacy { 1 } else { 10 };
+            let n = u32::from_le_bytes(b.get(offset..offset + 4)?.try_into().ok()?) as usize;
+            b = &b[offset + 4..];
             size += n;
             if size > LIMIT || h.0.len() >= COUNT {
                 return None;
             }
-            let mut c = Clip::new(b[0] as u32, b.get(5..5 + n)?.to_vec())?;
-            c.pin = true;
+            let mut c = Clip::new(format, b.get(..n)?.to_vec())?;
+            if session && c.private {
+                return None;
+            }
+            c.created = created;
+            c.collection = collection;
+            c.pin = !session;
             h.0.push(c);
-            b = &b[5 + n..];
+            b = &b[n..];
         }
         Some(h)
     }
@@ -346,4 +394,37 @@ mod tests {
             [65, 0, 0, 0]
         );
     }
+}
+
+#[test]
+fn archives_are_separate_and_migrate() {
+    let old = b"RLY1\x0d\x04\0\0\0A\0\0\0";
+    let mut h = History::decode(old).unwrap();
+    h.0[0].collection = 2;
+    h.add(Clip::new(13, vec![65, 0, 0, 0]).unwrap());
+    assert_eq!(h.0[0].collection, 2);
+    let mut c = Clip::new(13, vec![66, 0, 0, 0]).unwrap();
+    c.created = 100;
+    h.add(c);
+    let mut private = Clip::new(13, vec![67, 0, 0, 0]).unwrap();
+    private.private = true;
+    h.add(private);
+    let b = h.archive(true).unwrap();
+    assert!(History::decode(&b).is_none());
+    assert!(History::unpack(&b[..b.len() - 1], true).is_none());
+    let s = History::unpack(&b, true).unwrap();
+    assert_eq!(s.0.len(), 1);
+    assert_eq!(s.0[0].created, 100);
+    assert!(!s.0[0].pin);
+    let mut pins = h.encode().unwrap();
+    assert_eq!(History::decode(&pins).unwrap().0[0].collection, 2);
+    pins[5] = 9;
+    assert!(History::decode(&pins).is_none());
+    let mut prefs = Prefs::default();
+    prefs.remember = true;
+    let mut b = prefs.bytes();
+    assert!(Prefs::parse(&b).unwrap().remember);
+    b.truncate(39);
+    b[..4].copy_from_slice(b"RLY3");
+    assert!(!Prefs::parse(&b).unwrap().remember);
 }

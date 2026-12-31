@@ -13,7 +13,7 @@ impl App {
         if !h.clickable() {
             return;
         }
-        let Area(x, y, dx, dy) = h.area(self.page);
+        let Area(x, y, dx, dy) = if h == Hit::ResetQuery { Hit::Search } else { h }.area(self.page);
         let rect = if let Some(j) = h.row() {
             let t = 136 + 60 * j as i32;
             RECT {
@@ -51,7 +51,8 @@ impl App {
             InvalidateRect(w, &r, 0);
             self.redraw_hit(w, self.pointer.hot);
             KillTimer(w, 6);
-            self.hover_start = if h.clickable()
+            self.hover_start = if !matches!(h, Hit::Search | Hit::Drag)
+                && h.clickable()
                 && self.animate
                 && self.p.v[23] == 0
                 && SetTimer(w, 6, 16, None) != 0

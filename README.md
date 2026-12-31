@@ -7,6 +7,8 @@
 
 # VECTOR
 
+**v1.1.0** · Right-click a clip to pin it to Work, Personal or Ideas. Search with **#work #today**, **#yesterday** or **on:2027-01-01**. Text actions copy a trimmed, uppercase or lowercase version without changing the original.
+
 ![VECTOR clipboard and installer design preview](docs/Vector-preview.png)
 
 *Design reference. Actual layout follows Windows scaling and language settings.*
@@ -20,7 +22,7 @@
 **Moving from Relay?** Pin important clips, quit Relay, then run the [Vector x64 installer](https://github.com/VFadhila97/Vector/releases/latest). Setup recognizes the standard per-user installation. It shares the existing `RelayClip` profile for encrypted pins, backups and preferences. Older portable copies need to be closed before opening VECTOR.
 
 1. Download the x64 setup and `SHA256SUMS.txt` from the same release. Verify the installer before opening it.
-2. If VECTOR is running, pin important clips and choose **F2 → About → Quit VECTOR**. Unpinned history ends with the session.
+2. If VECTOR is running, pin important clips and choose **F2 → About → Quit VECTOR**. By default, unpinned history ends with the session. Run the same installer again to repair installed files.
 3. Run setup. Choose **Open with Win + V**, sign-in behavior and desktop shortcut. Setup installs under `%LOCALAPPDATA%\Programs\Vector` for the current user.
 
 | Package | Updates |
@@ -85,7 +87,7 @@ Drag a clip to a compatible window to copy it. Drop files onto the open panel to
 
 ## 04 // Local storage
 
-- **Session history** holds up to 25 items or 48 MiB of clipboard data. Unpinned items disappear when VECTOR exits.
+- **Session history** holds up to 25 items or 48 MiB of clipboard data. Unpinned items disappear on exit by default. **F2 → Data → Encrypted history** optionally restores up to 4 MiB of eligible text and images after a clean exit. Review [privacy limits](docs/GUIDE.md#limits-and-privacy) before enabling it.
 - **Pins and backups** use Windows DPAPI under your Windows account. VECTOR stores them in `%LOCALAPPDATA%\RelayClip`.
 - **Temporary videos** share a separate 100 MiB disk cache in `%LOCALAPPDATA%\RelayClip\VideoCache`. These files are unencrypted. Cleanup removes files older than 24 hours on a subsequent sweep.
 - **History limits** cover clipboard data only. Use F5 to sample actual process memory. Windows clipboard history and sync have separate settings.

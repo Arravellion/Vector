@@ -4,7 +4,7 @@ A local clipboard manager for 64-bit Windows 10 and 11. It uses Rust and Win32/G
 
 ## Installation and updates
 
-Pin anything important before closing VECTOR via F2 → About → Quit VECTOR. Only pins survive exit. For the first upgrade from Relay, quit Relay and run the VECTOR installer from https://github.com/VFadhila97/Vector/releases/latest. Existing pins and settings stay in the RelayClip profile. Setup installs into `%LOCALAPPDATA%\Programs\Vector`. Uninstall through Windows Settings → Apps. Keep your data unless you want to remove pins and preferences.
+Pin anything important before closing VECTOR via F2 → About → Quit VECTOR. Only pins survive exit by default. Run the same installer version to repair the application files. For the first upgrade from Relay, quit Relay and run the VECTOR installer from https://github.com/VFadhila97/Vector/releases/latest. Existing pins and settings stay in the RelayClip profile. Setup installs into `%LOCALAPPDATA%\Programs\Vector`. Uninstall through Windows Settings → Apps. Keep your data unless you want to remove pins and preferences.
 
 Installed copies check GitHub daily by default. Disable this under F2 → About → Auto-update. VECTOR downloads a newer stable setup in the background and checks SHA-256 against SHA256SUMS.txt from the same HTTPS release. This verifies file integrity without a publisher signature. VECTOR verifies the file again and runs setup silently on the next full start. Opening the panel alone does not restart VECTOR. Clipboard contents stay local.
 
@@ -35,7 +35,7 @@ VECTOR retains up to 256 paths per copy for local files and folders. Video exten
 - While VECTOR is open, Ctrl + Shift + V forces plain-text paste of a selected text clip even in copy-only mode. Images are ignored.
 - Search with #code or #color for common code prefixes and CSS hex colors. Three, six and eight hex digits are supported. Classification is heuristic.
 - Set history capacity and expiration in F2 → Data. Expiry runs at the next due item. Favorites are retained.
-- Large PNG-only copies stay compressed when smaller than their bitmap. Thumbnail, preview, paste and pin operations decode on demand. The history budget counts the full bitmap size. Pin files keep the previous format.
+- Large PNG-only copies stay compressed when smaller than their bitmap. Thumbnail, preview, paste and pin operations decode on demand. The history budget counts the full bitmap size. VECTOR reads older pin files and backups. Saving converts them to the new format with collection numbers and capture times. Keep a copy of your old pins before downgrading.
 
 
 - **F3** previews the selected image or the beginning of a text clip. Masked items and disabled thumbnails stay hidden. Press Esc to return.
@@ -63,9 +63,9 @@ VECTOR first asks Windows for exclusive registration of Win + V. Windows reserve
 
 In hook mode, VECTOR retries registration after focus settles when entering or leaving Task Manager or Argus. The current hook remains available until a replacement succeeds. F5 distinguishes a manager launch via Win + V from the backup shortcut. This uses foreground events. VECTOR runs as the current user. Task Manager, Argus or other elevated windows may still receive the Windows shortcut. Use your configured backup (Ctrl + Alt + V by default) to open VECTOR. If automatic paste is blocked, use Ctrl + C in VECTOR and Ctrl + V in the target window. VECTOR does not request UIAccess or change UAC.
 
-In hook mode a dedicated thread waits for Windows messages without polling. The WH_KEYBOARD_LL hook processes only physical transitions of the V key. It does not record typing. The code ignores synthetic input, skips combinations with Ctrl, Shift, or Alt, and holds repeated input until V is released. Like VaultClip, VECTOR sends a pair of virtual 0xE8 key events to avoid opening Start. After a message successfully enters VECTOR's queue, the V key is not passed to Windows, even if sending 0xE8 fails. If the message cannot enter the queue, the shortcut is passed to Windows. Apps with higher privileges or other mapping tools may affect the result.
+In hook mode a dedicated thread waits for Windows messages without polling. The WH_KEYBOARD_LL hook processes physical Windows-key and V transitions. It does not record typing. The code ignores synthetic input, skips combinations with Ctrl, Shift, or Alt, and holds repeated input until V is released. Like VaultClip, VECTOR sends a pair of virtual 0xE8 key events to avoid opening Start. After a message successfully enters VECTOR's queue, the V key is not passed to Windows, even if sending 0xE8 fails. If the message cannot enter the queue, the shortcut is passed to Windows. Apps with higher privileges or other mapping tools may affect the result.
 
-Test manually in Windows with Notepad. Check the left and right Win keys, hold V, release Win before V, and then try Ctrl + V, Win alone, and Win + E. Make sure only one panel appears, Start does not open after the combination, the setting remains saved after restarting, and the built-in Win + V shortcut works again after exiting. Compare Measure-Vector.ps1 with the option both enabled and disabled.
+Test with Notepad, Task Manager, Argus, then Notepad again. Switch directly between managers and test Win + V immediately and again after one second. Press F5 after opening with the backup shortcut if Windows wins. Repeat after sleep and copy a fresh screenshot. Check the left and right Win keys, hold V, release Win before V, and then try Ctrl + V, Win alone, and Win + E. Make sure only one panel appears, Start does not open after the combination, the setting remains saved after restarting, and the built-in Win + V shortcut works again after exiting. Compare Measure-Vector.ps1 with the option both enabled and disabled.
 
 ## Position and settings
 
@@ -97,11 +97,18 @@ Click a row to change an option. Tab or the left and right arrow keys move betwe
 | Delete or × on a row | Delete an item directly, including pinned items |
 | Clear history, then confirm | Delete all regular items, including items outside the search results |
 
+## Collections and quick actions
+
+Right-click a row to pin it to Work, Personal or Ideas. Removing a collection keeps the pin. Unpinning removes the collection. Combine **#work**, **#personal** or **#ideas** with **#today**, **#yesterday** or **on:YYYY-MM-DD** in local time. Old pins without dates use their import time. The right-click menu supports plain-text paste and copying trimmed, uppercase or lowercase text.
+
 ## Limits and privacy
+
+- **F2 → Data → Encrypted history** is off by default. A normal exit saves up to 4 MiB of unpinned text and bitmap data, newest first, in history.bin using Windows DPAPI. File paths, video items and text flagged sensitive are excluded. Images and unrecognized secrets can still contain private data. Use Pause before copying secrets.
+- On launch VECTOR reads the snapshot, applies your size and age limits, and removes the snapshot. Disabling the option removes the snapshot too. Forced termination does not save a new snapshot.
 
 - Monitoring starts when the app opens. The limits are 25 items and 48 MiB of combined raw data. Labels, temporary buffers, and Windows memory are outside these limits. A full pin store can prevent new items from being added.
 - VECTOR supports Unicode text up to 65,536 UTF-16 units and static PNG and common 24/32-bit DIB and DIBV5 images. Images take priority over text. VECTOR pastes images as BI_RGB bitmaps. Transparency may change. The default 40 MiB per item fits a 3840 × 2160 screenshot. A lower custom limit still applies. Large images and other formats may be skipped. Pasting uses one format, so rich text formatting is lost.
-- Regular history is lost when the process exits. Pins are encrypted with Windows DPAPI for the active account and stored in %LOCALAPPDATA%\RelayClip\pins.bin. Delete the data folder while VECTOR is stopped to remove pins. Old VaultClip archives are not migrated.
+- Regular history is lost by default when the process exits. Pins are encrypted with Windows DPAPI for the active account and stored in %LOCALAPPDATA%\RelayClip\pins.bin. Delete the data folder while VECTOR is stopped to remove pins. Old VaultClip archives are not migrated.
 - VECTOR checks Windows exclusion markers and some password-manager process names. Secrets copied from other sources may still be recorded. Use Pause before copying a secret. Cleanup applies only inside VECTOR. Windows Clipboard, Win+V history, and system sync are separate.
 - The panel cannot be locked. Avoid copying sensitive content while capture is enabled.
 
@@ -118,7 +125,7 @@ The local executable is written to target\release\vector-clip.exe. The Windows w
 
 Test manually with Notepad, Paint and File Explorer. Copy an MP4, search #video and paste into a different folder. Check Unicode text and image pasting, search, Pause, and cleanup. Pin one item, quit VECTOR, and open it again. Only pinned items should remain.
 
-In the portable ZIP or source repository, run the following script from PowerShell while the panel is hidden, then repeat it while copying images. CPU use is normalized against the number of logical processors. The RAM peak comes from samples taken once per second. Compare private working set with the same metric in Task Manager. Total working set includes shared pages and private commit includes nonresident pages. Take a fresh baseline after startup activity settles, then repeat with the same clipboard history and scaling.
+In the portable ZIP or source repository, run the following script from PowerShell while the panel is hidden, then repeat it while dragging the header continuously for the same interval. Compare AvgCpuPercent and PeakCpuPercent1s. Test images separately. CPU use is normalized against the number of logical processors. The RAM peak comes from samples taken once per second. Compare private working set with the same metric in Task Manager. Total working set includes shared pages and private commit includes nonresident pages. Take a fresh baseline after startup activity settles, then repeat with the same clipboard history and scaling.
 
 ~~~powershell
 .\Measure-Vector.ps1 -Seconds 30

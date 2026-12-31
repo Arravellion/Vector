@@ -12,6 +12,7 @@ enum { OPTIONS, BUSY, DONE, FAILED };
 static int stage, lang, flags, removeMode, dpi=96, focus=6, hover=-1, pressed=-1;
 static WCHAR **arg;
 static HICON logo;
+static BOOL repair,winShortcut;
 static HANDLE worker;
 static BOOL keyboard;
 #define T(en,id) (lang ? L##id : L##en)
@@ -69,10 +70,11 @@ static void render(HWND w){
         stage==DONE?T("VECTOR is ready","VECTOR siap digunakan"):
         stage==BUSY?T("Installing VECTOR","Memasang VECTOR"):
         stage==FAILED?T("Setup stopped","Pemasangan terhenti"):
+        repair?T("Repair VECTOR","Perbaiki VECTOR"):
         *arg[2]?T("Update VECTOR","Perbarui VECTOR"):T("Install VECTOR","Pasang VECTOR");
     text(d,rect(84,13,332,34),title,23,650,FG,0);
     WCHAR v[240];
-    if(*arg[2]&&!removeMode&&stage==OPTIONS)
+    if(*arg[2]&&!repair&&!removeMode&&stage==OPTIONS)
         swprintf(v,240,L"v%.72ls  \x2192  v%.72ls     /     Windows x64",arg[2],arg[3]);
     else swprintf(v,240,L"v%.72ls     /     Windows x64",arg[3]);
     text(d,rect(85,46,335,22),v,13,500,DIM,0);
@@ -83,10 +85,11 @@ static void render(HWND w){
         T("Create a desktop shortcut","Buat pintasan desktop"),
         T("Automatic updates","Pembaruan otomatis"),
         T("English  /  ID","EN  /  Indonesia"),T("Cancel","Batal"),
+        repair?T("Repair","Perbaiki"):
         *arg[2]?T("Update","Perbarui"):T("Install","Pasang")};
     LPCWSTR foot=T("Current user only","Hanya akun ini");
     if(removeMode){
-        labels[0]=T("Delete favorites, backups, preferences and cached videos","Hapus favorit, cadangan, preferensi, dan cache video");
+        labels[0]=T("Delete history, favorites, backups, settings and cache","Hapus riwayat, favorit, cadangan, pengaturan dan cache");
         labels[6]=T("Remove","Hapus");
         text(d,rect(28,165,504,32),T("Leave this off to keep your data.","Biarkan nonaktif untuk menyimpan data."),15,400,DIM,0);
     }else if(stage==BUSY){
@@ -97,7 +100,7 @@ static void render(HWND w){
         labels[0]=T("Launch VECTOR","Buka VECTOR");
         labels[6]=T("Finish","Selesai");
         text(d,rect(28,167,500,30),T("F2   Settings       F3   Preview       F5   Diagnostics","F2   Pengaturan       F3   Pratinjau       F5   Diagnostik"),15,500,DIM,0);
-        fill(d,rect(28,234,504,4),ACCENT);
+        if(winShortcut)text(d,rect(28,208,504,28),T("Press Win + V to open history.","Tekan Win + V untuk membuka riwayat."),15,400,DIM,0);
         foot=T("Installation complete","Pemasangan selesai");
     }else if(stage==FAILED){
         labels[6]=T("Retry","Coba lagi");
@@ -154,7 +157,7 @@ static void run(HWND w,int i){
         }
         HWND panel=FindWindowW(L"RelayClip.Panel.v1",NULL);
         if(panel){
-            if(MessageBoxW(w,T("Close VECTOR? Unpinned history will be lost.","Tutup VECTOR? Riwayat tanpa pin akan hilang."),L"VECTOR",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)!=IDYES)return;
+            if(MessageBoxW(w,T("Close VECTOR? Unsaved items may be lost.","Tutup VECTOR? Riwayat yang belum disimpan bisa hilang."),L"VECTOR",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)!=IDYES)return;
             DWORD_PTR result;
             SendMessageTimeoutW(panel,WM_CLOSE,0,0,SMTO_ABORTIFHUNG,4000,&result);
             for(int j=0;j<30&&IsWindow(panel);j++)Sleep(40);
@@ -212,19 +215,21 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE prev,PWSTR command,int show){
     (void)prev;(void)command;(void)show;
     int n;arg=CommandLineToArgvW(GetCommandLineW(),&n);if(n!=7)return 1;
     removeMode=_wtoi(arg[5]);int preset=_wtoi(arg[4]);lang=(preset&16)!=0;flags=removeMode?0:preset&15;
+    repair=!removeMode && !lstrcmpW(arg[2],arg[3]);
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     dpi=GetDpiForSystem();
     logo=(HICON)LoadImageW(inst,MAKEINTRESOURCEW(101),IMAGE_ICON,px(42),px(42),LR_DEFAULTCOLOR);
-    WNDCLASSW wc={0};wc.hInstance=inst;wc.lpfnWndProc=proc;wc.lpszClassName=L"Vector.Setup.Window";wc.hCursor=LoadCursorW(NULL,IDC_ARROW);
+    WNDCLASSW wc={0};wc.hInstance=inst;wc.hIcon=logo;wc.lpfnWndProc=proc;wc.lpszClassName=L"Vector.Setup.Window";wc.hCursor=LoadCursorW(NULL,IDC_ARROW);
     if(!RegisterClassW(&wc)||!logo)return 1;
     HWND w=CreateWindowExW(0,wc.lpszClassName,removeMode?L"VECTOR":L"VECTOR Setup",WS_CAPTION|WS_SYSMENU,0,0,0,0,NULL,NULL,inst,NULL);
     if(!w)return 1;
+    SendMessageW(w,WM_SETICON,ICON_SMALL,(LPARAM)LoadImageW(inst,MAKEINTRESOURCEW(101),IMAGE_ICON,px(16),px(16),LR_SHARED));
     BOOL dark=TRUE;DwmSetWindowAttribute(w,20,&dark,sizeof(dark));resize(w,CW_USEDEFAULT,0);ShowWindow(w,SW_SHOW);
     MSG msg;
     for(;;){
         if(worker&&WaitForSingleObject(worker,0)==WAIT_OBJECT_0){
             DWORD code=1;GetExitCodeProcess(worker,&code);CloseHandle(worker);worker=NULL;
-            stage=code?FAILED:DONE;if(!code)flags=1;
+            stage=code?FAILED:DONE;if(!code){winShortcut=(flags&1)!=0;flags=1;}
             EnableMenuItem(GetSystemMenu(w,FALSE),SC_CLOSE,MF_BYCOMMAND|MF_ENABLED);
             focus=6;hover=-1;InvalidateRect(w,NULL,FALSE);
         }

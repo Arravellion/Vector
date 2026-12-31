@@ -75,3 +75,50 @@ impl App {
         self.receive(w, queued.into_iter());
     }
 }
+
+fn purge_session() -> Option<()> {
+    for file in ["history.bin", "history.part"] {
+        if let Err(e) = fs::remove_file(auxiliary(file)?) {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                return None;
+            }
+        }
+    }
+    Some(())
+}
+unsafe fn save_session(h: &History) -> Option<()> {
+    let b = h.archive(true)?;
+    if b.len() == 4 {
+        return purge_session();
+    }
+    let file = auxiliary("history.bin")?;
+    let tmp = file.with_extension("part");
+    fs::create_dir_all(file.parent()?).ok()?;
+    fs::write(&tmp, crypt(&b, true)?).ok()?;
+    fs::rename(tmp, file).ok()
+}
+unsafe fn restore_session(h: &mut History, p: &Prefs) {
+    let Some(file) = auxiliary("history.bin") else {
+        return;
+    };
+    let saved = (|| {
+        if fs::metadata(&file).ok()?.len() > (4 * MB + 65536) as u64 {
+            return None;
+        }
+        History::unpack(&crypt(&fs::read(&file).ok()?, false)?, true)
+    })();
+    let _ = purge_session();
+    if let Some(mut recent) = saved {
+        recent.expire(p, now());
+        for clip in recent.0.into_iter().rev() {
+            if clip.data.len() <= p.single()
+                && !h
+                    .0
+                    .iter()
+                    .any(|c| c.format == clip.format && c.data == clip.data)
+            {
+                h.insert_clip(clip, p);
+            }
+        }
+    }
+}

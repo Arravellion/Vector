@@ -28,6 +28,9 @@ unsafe extern "system" fn callback(code: i32, msg: usize, data: isize) -> isize 
         // when a different desktop process owns keyboard focus.
         if matches!(k.vkCode, 0x5b | 0x5c) && k.flags & LLKHF_INJECTED == 0 {
             let mut keys = MODIFIERS.get();
+            if !keys.held() && matches!(msg as u32, WM_KEYDOWN | WM_SYSKEYDOWN) && !down(VK_V) {
+                KEY.set(VState::Idle);
+            }
             keys.update(
                 k.vkCode == 0x5c,
                 matches!(msg as u32, WM_KEYDOWN | WM_SYSKEYDOWN),
@@ -89,7 +92,7 @@ pub(super) unsafe fn apply(hwnd: HWND, enabled: bool) -> bool {
         monitor(hwnd, false);
         WORKER.set(None);
         KillTimer(hwnd, 14);
-        MANAGER.set(false);
+        MANAGER.set(nil());
         return true;
     }
     if !enabled {
@@ -121,10 +124,16 @@ pub(super) unsafe fn apply(hwnd: HWND, enabled: bool) -> bool {
             }
             while GetMessageW(&mut msg, nil(), 0, 0) > 0 {
                 if msg.message == REFRESH {
-                    if !down(VK_V) {
+                    if KEY.get() == VState::Normal && !down(VK_V) {
                         KEY.set(VState::Idle);
                     }
-                    MODIFIERS.set(WinKeys(0));
+                    // A V press may follow a physical Win down during a focus change.
+                    if msg.wParam == 1 {
+                        let mut keys = WinKeys(0);
+                        keys.update(false, down(VK_LWIN));
+                        keys.update(true, down(VK_RWIN));
+                        MODIFIERS.set(keys);
+                    }
                     // Keep the old route if Windows refuses a replacement.
                     let next = SetWindowsHookExW(
                         WH_KEYBOARD_LL,
@@ -151,12 +160,15 @@ pub(super) unsafe fn apply(hwnd: HWND, enabled: bool) -> bool {
     WORKER.set(Some(id));
     monitor(hwnd, true);
     if is_manager(GetForegroundWindow()) {
-        MANAGER.set(true);
+        MANAGER.set(GetForegroundWindow());
         SetTimer(hwnd, 14, 220, None);
     }
     true
 }
 
+pub(super) fn hook_active() -> bool {
+    WORKER.get().is_some()
+}
 pub(super) fn registered() -> bool {
     REGISTERED.get()
 }
@@ -169,6 +181,11 @@ pub(super) fn mode() -> &'static str {
         "Off"
     }
 }
+pub(super) unsafe fn refresh_hook() {
+    if let Some(tid) = WORKER.get() {
+        PostThreadMessageW(tid, REFRESH, 0, 0);
+    }
+}
 pub(super) unsafe fn recover(w: HWND) -> bool {
     if let Some(tid) = WORKER.get() {
         if RegisterHotKey(w, 2, MOD_WIN | MOD_NOREPEAT, VK_V as u32) != 0 {
@@ -178,7 +195,7 @@ pub(super) unsafe fn recover(w: HWND) -> bool {
             }
             UnregisterHotKey(w, 2);
         }
-        if PostThreadMessageW(tid, REFRESH, 0, 0) != 0 {
+        if PostThreadMessageW(tid, REFRESH, 1, 0) != 0 {
             return true;
         }
         if GetLastError() != ERROR_INVALID_THREAD_ID {
@@ -196,7 +213,7 @@ use windows_sys::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWI
 thread_local! {
     static WATCH:Cell<HWINEVENTHOOK>=const{Cell::new(nil())};
     static WINDOW:Cell<HWND>=const{Cell::new(nil())};
-    static MANAGER:Cell<bool>=const{Cell::new(false)};
+    static MANAGER:Cell<HWND>=const{Cell::new(nil())};
 }
 const REFRESH: u32 = WM_APP + 21;
 pub(super) fn record(manager: bool, delivered: bool) {
@@ -227,7 +244,8 @@ unsafe extern "system" fn foreground(
         return;
     }
     let manager = is_manager(hw);
-    if MANAGER.replace(manager) != manager {
+    let target = if manager { hw } else { nil() };
+    if MANAGER.replace(target) != target {
         PostMessageW(WINDOW.get(), ROUTE_CHANGED, manager as usize, 0);
     }
 }
@@ -237,6 +255,9 @@ pub(super) unsafe fn is_manager(hw: HWND) -> bool {
     }
     let mut pid = 0;
     GetWindowThreadProcessId(hw, &mut pid);
+    if pid == GetCurrentProcessId() {
+        return false;
+    }
     let mut name = [0u16; 512];
     let mut count = name.len() as u32;
     let proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
@@ -248,10 +269,18 @@ pub(super) unsafe fn is_manager(hw: HWND) -> bool {
         }
     }
     let len = GetClassNameW(hw, name.as_mut_ptr(), 512);
-    name[..len.max(0) as usize]
-        .iter()
-        .copied()
-        .eq("TaskManagerWindow".encode_utf16())
+    [
+        "TaskManagerWindow",
+        "TaskManagerWindowClass",
+        "Argus.TaskManager",
+    ]
+    .iter()
+    .any(|s| {
+        name[..len.max(0) as usize]
+            .iter()
+            .copied()
+            .eq(s.encode_utf16())
+    })
 }
 unsafe fn monitor(w: HWND, enable: bool) {
     if !enable {
@@ -269,7 +298,7 @@ unsafe fn monitor(w: HWND, enable: bool) {
             Some(foreground),
             0,
             0,
-            WINEVENT_SKIPOWNPROCESS,
+            WINEVENT_OUTOFCONTEXT,
         ));
     }
 }

@@ -67,6 +67,9 @@ jobs:
           $p = Start-Process $app -ArgumentList '--background' -PassThru
           try {
             if (!$p.WaitForInputIdle(10000)) { throw 'VECTOR did not start' }
+            $idle = & ./Measure-Vector.ps1 -Seconds 8
+            $idle | Format-List
+            if ($idle.PID -ne $p.Id) { throw 'Wrong idle measurement target' }
             $second = Start-Process $app -ArgumentList '--settings' -PassThru
             if (!$second.WaitForExit(5000) -or $p.HasExited) { throw 'Reopen failed' }
             Start-Process $app -ArgumentList '--quit' -Wait
@@ -119,6 +122,18 @@ jobs:
           }
           $verify = Start-Process "$dir\Vector.exe" -ArgumentList '--verify-install' -Wait -PassThru
           if ($verify.ExitCode -ne 0) { throw 'Installed package check failed' }
+          # Give the previous executable a distinct, verifiable identity before forcing rollback.
+          $exe = Join-Path $dir 'Vector.exe'
+          [IO.File]::SetLastWriteTimeUtc($exe, [datetime]'2025-01-01T00:00:00Z')
+          $originalStamp = (Get-Item $exe).LastWriteTimeUtc
+          $locked = [IO.File]::Open("$dir\GUIDE.md", 'Open', 'Read', 'Read')
+          try {
+            $failed = Start-Process $setup -ArgumentList '/S /RELAYUI=41' -Wait -PassThru
+            if ($failed.ExitCode -ne 1) { throw 'Locked upgrade should fail' }
+          } finally {
+            $locked.Dispose()
+          }
+          if ((Get-Item $exe).LastWriteTimeUtc -ne $originalStamp -or (Get-FileHash $exe).Hash -ne (Get-FileHash dist/Vector.exe).Hash) { throw 'Rollback failed' }
           $again = Start-Process $setup -ArgumentList '/S /RELAYUI=41' -Wait -PassThru
           if ($again.ExitCode -ne 0 -or (Get-FileHash "$dir\Vector.exe").Hash -ne (Get-FileHash dist/Vector.exe).Hash) { throw 'Update failed' }
           $settings = Join-Path $env:LOCALAPPDATA 'RelayClip\settings.dat'

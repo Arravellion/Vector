@@ -35,9 +35,9 @@ impl Hit {
             Self::Settings => Area(316, 8, 42, 36),
             Self::Back => Area(273, 8, 86, 36),
             Self::Close => Area(367, 8, 36, 36),
-            Self::Search => Area(16, 62, 348, 36),
+            Self::Search => Area(16, 62, 384, 36),
             Self::Filter => Area(182, 101, 86, 33),
-            Self::ResetQuery => Area(365, 63, 34, 34),
+            Self::ResetQuery => Area(365, 66, 28, 28),
             Self::History => Area(16, 101, 80, 33),
             Self::Pinned => Area(100, 101, 76, 33),
             Self::Clear => Area(274, 101, 126, 33),
@@ -185,7 +185,7 @@ mod target_tests {
             (30, 195, None),
             (30, 210, None),
             (406, 165, None),
-            (386, 80, None),
+            (386, 80, Search),
             (334, 116, None),
         ] {
             assert_eq!(v.hit(x, y), h)
@@ -246,4 +246,18 @@ fn click_clears_focus_until_real_movement() {
     assert_eq!(p.hot, Hit::None);
     assert!(!p.moved(120, 180));
     assert!(p.moved(121, 180));
+}
+
+#[test]
+fn search_includes_shortcut_and_reserves_clear() {
+    let mut v = View::default();
+    for dpi in [80, 96, 120, 144, 168, 192] {
+        let x = units(px(380, dpi), dpi);
+        v.query = false;
+        assert_eq!(v.hit(x, 80), Hit::Search);
+        v.query = true;
+        assert_eq!(v.hit(x, 80), Hit::ResetQuery);
+        assert_eq!(v.hit(399, 80), Hit::Search);
+        assert_eq!(v.hit(400, 80), Hit::None);
+    }
 }

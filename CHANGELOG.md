@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.0
+
+- Coalesce panel movement, scale thumbnails to the display and track peak CPU over one-second intervals.
+- Reconnect Win + V on Task Manager and Argus focus changes and restore clipboard monitoring after sleep. Windows may still reserve shortcuts in elevated apps.
+- Fix the Search hover and shortcut area, add settings switches, improve the empty view and align the filter menu.
+- Organize pins into collections, filter by date, transform text and optionally restore encrypted text and images after a normal exit.
+- Add same-version repair, a setup window icon and a simpler completion screen. Exercise rollback on a locked file in Windows CI.
+
 ## 1.0.0
 
 - Relay becomes VECTOR. The installer preserves the local clipboard profile and startup preference.

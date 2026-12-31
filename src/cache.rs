@@ -15,12 +15,17 @@ impl SearchCache {
         let folded = String::from_utf16_lossy(query).to_lowercase();
         let narrow = self.valid
             && self.flags == (only, mask)
-            && !folded.contains(['#', '@', '~'])
+            && !folded.contains(['#', '@', '~', ':'])
             && folded.starts_with(&self.folded);
         if !narrow {
             self.result.clear();
             self.result.extend(0..h.0.len());
         }
+        let today = if folded.contains("#today") || folded.contains("#yesterday") {
+            local_day(now())
+        } else {
+            0
+        };
         self.result.retain(|&i| {
             let c = &h.0[i];
             if only && !c.pin {
@@ -39,6 +44,12 @@ impl SearchCache {
                 "#url" => is_link(&c.label),
                 "#text" | "#teks" => c.format == 13,
                 "#pin" => c.pin,
+                "#today" => local_day(c.created) == today,
+                "#yesterday" => local_day(c.created) == today - 1,
+                "#work" => c.collection == 1,
+                "#personal" => c.collection == 2,
+                "#ideas" => c.collection == 3,
+                _ if q.starts_with("on:") => iso_day(&q[3..]) == Some(local_day(c.created)),
                 "#link" => is_link(&c.label),
                 "#color" | "#warna" => hex_color(&c.label).is_some(),
                 "#code" | "#kode" => is_code(&c.label),
@@ -107,7 +118,11 @@ struct Mini {
 #[derive(Default)]
 struct MiniCache(Vec<Mini>);
 impl MiniCache {
+    #[cfg(test)]
     fn get(&mut self, clip: &Clip) -> Option<&Mini> {
+        self.scaled(clip, 192)
+    }
+    fn scaled(&mut self, clip: &Clip, dpi: u32) -> Option<&Mini> {
         self.0.retain(|t| t.key.strong_count() > 0);
         let key = Arc::downgrade(&clip.data);
         if let Some(i) = self.0.iter().position(|t| t.key.ptr_eq(&key)) {
@@ -117,7 +132,7 @@ impl MiniCache {
         let mini = clip.data.read(|b| {
             let (w, h) = dib(b)?;
             let (w, h) = (w as usize, h as usize);
-            let scale = (96. / w as f64).min(76. / h as f64).min(1.);
+            let scale = ((96. / w as f64).min(76. / h as f64) * dpi.min(192) as f64 / 192.).min(1.);
             let width = ((w as f64 * scale) as usize).max(1);
             let height = ((h as f64 * scale) as usize).max(1);
             let pixel = b[14] as usize / 8;
@@ -162,6 +177,7 @@ mod cache_tests {
             clips.push(Clip::new(8, b).unwrap());
             let t = c.get(clips.last().unwrap()).unwrap();
             assert_eq!(t.bgra[0], i);
+            assert_eq!((t.width, t.height), (1, 2));
         }
         assert_eq!(c.0.len(), 6);
         let last = clips.pop().unwrap();
@@ -272,5 +288,82 @@ fn filter_preserves_mask() {
     for (q, index) in [("#color", 0), ("#warna", 0), ("#code", 2), ("#kode", 2)] {
         cache.refresh(&h, &q.encode_utf16().collect::<Vec<_>>(), false, true);
         assert_eq!(cache.result, [index]);
+    }
+}
+
+// Windows applies the local time zone at the capture instant, including DST.
+#[cfg(windows)]
+fn local_day(seconds: u64) -> i64 {
+    use windows_sys::Win32::{Foundation::FILETIME, System::Time::*};
+    let ticks = (seconds + 11644473600) * 10000000;
+    let stamp = FILETIME {
+        dwLowDateTime: ticks as u32,
+        dwHighDateTime: (ticks >> 32) as u32,
+    };
+    unsafe {
+        let mut utc = std::mem::zeroed();
+        let mut local = std::mem::zeroed();
+        let mut adjusted = stamp;
+        if FileTimeToSystemTime(&stamp, &mut utc) != 0
+            && SystemTimeToTzSpecificLocalTime(std::ptr::null(), &utc, &mut local) != 0
+            && SystemTimeToFileTime(&local, &mut adjusted) != 0
+        {
+            let v = ((adjusted.dwHighDateTime as u64) << 32) | adjusted.dwLowDateTime as u64;
+            return (v / 864000000000) as i64 - 134774;
+        }
+    }
+    (seconds / 86400) as i64
+}
+#[cfg(not(windows))]
+fn local_day(seconds: u64) -> i64 {
+    (seconds / 86400) as i64
+}
+fn iso_day(s: &str) -> Option<i64> {
+    if s.len() != 10 || !s.is_ascii() || s.as_bytes()[4] != b'-' || s.as_bytes()[7] != b'-' {
+        return None;
+    }
+    let year = s[..4].parse::<i64>().ok()?;
+    let month = s[5..7].parse::<usize>().ok()?.checked_sub(1)?;
+    let day = s[8..].parse::<i64>().ok()?;
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let lengths = [
+        31,
+        if leap { 29 } else { 28 },
+        31,
+        30,
+        31,
+        30,
+        31,
+        31,
+        30,
+        31,
+        30,
+        31,
+    ];
+    if year < 1 || day < 1 || day > *lengths.get(month)? {
+        return None;
+    }
+    let y = year - 1;
+    Some(365 * y + y / 4 - y / 100 + y / 400 + lengths[..month].iter().sum::<i64>() + day - 719163)
+}
+#[test]
+fn calendar_filter() {
+    assert_eq!(iso_day("1970-01-01"), Some(0));
+    assert_eq!(iso_day("2000-02-29"), Some(11016));
+    assert_eq!(iso_day("2025-02-29"), None);
+    let mut h = History::default();
+    let mut c = Clip::new(13, vec![65, 0, 0, 0]).unwrap();
+    c.collection = 1;
+    c.pin = true;
+    h.add(c);
+    let mut cache = SearchCache::default();
+    for (q, len) in [
+        ("#work #today", 1),
+        ("#personal", 0),
+        ("#yesterday", 0),
+        ("on:2000-02-29", 0),
+    ] {
+        cache.refresh(&h, &q.encode_utf16().collect::<Vec<_>>(), false, false);
+        assert_eq!(cache.result.len(), len);
     }
 }

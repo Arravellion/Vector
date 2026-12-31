@@ -25,6 +25,8 @@ fn manager_name(path: &[u16]) -> bool {
         "argus.taskmanager.exe",
         "argus task manager.exe",
         "argusmanager.exe",
+        "argustaskmanager.exe",
+        "argus-task-manager.exe",
     ]
     .iter()
     .any(|v| {
@@ -50,6 +52,8 @@ fn manager_paths_match_only_exact_executables() {
     for (name, expected) in [
         (r"C:\Windows\System32\Taskmgr.EXE", true),
         ("Argus.exe", true),
+        ("ArgusTaskManager.exe", true),
+        ("Argus-Task-Manager.exe", true),
         ("argus.taskmanager.exe", true),
         ("Taskmgr.exe.bak", false),
         ("otherargus.exe", false),

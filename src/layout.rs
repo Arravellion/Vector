@@ -17,6 +17,11 @@ fn rows(a: &App, i: usize) -> (&'static str, &'static str, String) {
         .to_string()
     };
     match i {
+        36 => (
+            tr("Encrypted history", "Riwayat terenkripsi"),
+            tr("On exit · up to 4 MiB", "Saat keluar · maks. 4 MiB"),
+            on(a.p.remember),
+        ),
         31 => (
             tr("Language", "Bahasa"),
             tr("Switch instantly", "Langsung berubah"),
@@ -475,7 +480,7 @@ fn layout(g: &Canvas, a: &App) {
     if g.visible(0, 52) {
         g.rect(0, 0, WIDTH, 52, INK);
         unsafe {
-            let icon = LoadIconW(GetModuleHandleW(nil()), 101usize as *const u16);
+            let icon = g.7;
             let r = g.physical(16, 10, 32, 32);
             DrawIconEx(
                 g.0,
@@ -595,14 +600,29 @@ fn layout(g: &Canvas, a: &App) {
                 ACCENT
             };
             let right = if passive { 391 } else { 366 };
-            g.right(right, mid + 19, col, value);
-            if !passive {
-                g.center(
-                    Area(368, y, 34, height - 1),
-                    18,
-                    if hovered { ACCENT } else { SUB },
-                    "›",
-                )
+            if !passive && (value == tr("On", "Aktif") || value == tr("Off", "Nonaktif")) {
+                let enabled = value == tr("On", "Aktif");
+                let cy = y + height / 2;
+                g.rounded(
+                    Area(348, cy - 9, 38, 18),
+                    9,
+                    if enabled { ACCENT } else { 0x616771 },
+                );
+                g.rounded(
+                    Area(if enabled { 370 } else { 350 }, cy - 7, 14, 14),
+                    7,
+                    WHITE,
+                );
+            } else {
+                g.right(right, mid + 19, col, value);
+                if !passive {
+                    g.center(
+                        Area(368, y, 34, height - 1),
+                        18,
+                        if hovered { ACCENT } else { SUB },
+                        "›",
+                    )
+                }
             }
             g.rect(19, y + height - 1, 378, 1, EDGE)
         }
@@ -639,8 +659,8 @@ fn layout(g: &Canvas, a: &App) {
         if !a.query.is_empty() {
             button(Hit::ResetQuery, 18, "×", SUB)
         } else if !focus {
-            g.rounded(Area(337, 69, 54, 22), 4, EDGE);
-            g.center(Area(337, 69, 54, 22), 12, WHITE, "Ctrl F");
+            g.rounded(Area(334, 69, 56, 22), 4, EDGE);
+            g.center(Area(334, 69, 56, 22), 12, WHITE, "Ctrl F");
         }
         button(
             Hit::Filter,
@@ -706,6 +726,11 @@ fn layout(g: &Canvas, a: &App) {
                         ),
                     )
                 };
+                g.rounded(Area(190, 211, 29, 32), 4, EDGE);
+                g.rounded(Area(197, 218, 29, 32), 4, SUB);
+                g.rounded(Area(199, 220, 25, 28), 3, BG);
+                g.rect(204, 228, 15, 2, ACCENT);
+                g.rect(204, 234, 10, 2, ACCENT);
                 g.center(Area(16, 259, 384, 30), 21, WHITE, title);
                 g.center(Area(16, 294, 384, 24), 15, SUB, detail)
             }
@@ -915,16 +940,23 @@ fn layout(g: &Canvas, a: &App) {
         && a.job.is_none()
         && hot == Hit::None
         && a.query.is_empty()
-        && a.p.v[21] == 0
     {
         for (x, dx, key, label) in [
             (18, 54, "Enter", tr("Paste", "Tempel")),
-            (274, 34, "F3", tr("Preview", "Pratinjau")),
+            (161, 34, "F3", tr("Preview", "Pratinjau")),
         ] {
             g.rounded(Area(x, 507, dx, 24), 4, SUB);
             g.rounded(Area(x + 1, 508, dx - 2, 22), 3, INK);
             g.center(Area(x, 507, dx, 24), 12, WHITE, key);
             g.text(x + dx + 9, 508, 85, 14, WHITE, label);
+        }
+        if a.p.v[21] == 1 {
+            g.right(
+                397,
+                509,
+                SUB,
+                &format!("WS {:.1} MiB", a.ram as f64 / 1024.),
+            );
         }
         return;
     }

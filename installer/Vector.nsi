@@ -44,8 +44,8 @@ Var Updating
 Var Hidden
 Var Purge
 Var Choice
-LangString stop ${LANG_ENGLISH} "Close VECTOR to continue? Unpinned history will be lost."
-LangString stop ${LANG_INDONESIAN} "Tutup VECTOR untuk melanjutkan? Riwayat tanpa pin akan hilang."
+LangString stop ${LANG_ENGLISH} "Close VECTOR to continue? Unsaved items may be lost."
+LangString stop ${LANG_INDONESIAN} "Tutup VECTOR untuk melanjutkan? Riwayat yang belum disimpan bisa hilang."
 LangString failed ${LANG_ENGLISH} "Setup could not replace files."
 LangString failed ${LANG_INDONESIAN} "Berkas gagal diganti."
 !macro Wizard mode
@@ -333,6 +333,8 @@ Section "Uninstall"
  Delete "$INSTDIR\Uninstall.exe"
  RMDir "$INSTDIR"
  ${If} $Purge == 1
+   Delete "${DATA}\history.bin"
+   Delete "${DATA}\history.part"
    Delete "${DATA}\pins.bin"
    Delete "${DATA}\pins.backup"
    Delete "${DATA}\settings.dat"

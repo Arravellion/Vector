@@ -14,12 +14,16 @@ struct Canvas(
     HGDIOBJ,
     u32,
     RefCell<MiniCache>,
+    HICON,
 );
 impl Drop for Canvas {
     fn drop(&mut self) {
         unsafe {
             SelectObject(self.0, self.4);
             DeleteObject(self.3);
+            if !self.7.is_null() {
+                DestroyIcon(self.7);
+            }
             DeleteDC(self.0);
             for f in self.1.get_mut() {
                 if !f.is_null() {
@@ -54,6 +58,12 @@ unsafe fn paint(w: HWND) {
                 return;
             }
             let old = SelectObject(mem, bmp);
+            if old.is_null() {
+                DeleteObject(bmp);
+                DeleteDC(mem);
+                return;
+            }
+            let n = px(32, dpi);
             *buf = Some(Canvas(
                 mem,
                 RefCell::new([nil(); 23]),
@@ -62,6 +72,14 @@ unsafe fn paint(w: HWND) {
                 old,
                 dpi,
                 RefCell::default(),
+                LoadImageW(
+                    GetModuleHandleW(nil()),
+                    101usize as *const u16,
+                    IMAGE_ICON,
+                    n,
+                    n,
+                    0,
+                ),
             ));
         }
         let c = buf.as_mut().unwrap();
@@ -76,7 +94,7 @@ unsafe fn paint(w: HWND) {
                 if a.p.v[22] != 0 {
                     c.6.borrow_mut().0.clear()
                 } else {
-                    c.6.borrow_mut().0.retain(|t| t.key.strong_count() > 0)
+                    c.6.borrow_mut().0.truncate(a.visible_rows)
                 }
                 let saved = SaveDC(c.0);
                 IntersectClipRect(c.0, r.left, r.top, r.right, r.bottom);
@@ -145,7 +163,9 @@ impl Canvas {
     fn thumb(&self, c: &Clip, y: i32) {
         unsafe {
             let mut cache = self.6.borrow_mut();
-            let Some(t) = cache.get(c) else { return };
+            let Some(t) = cache.scaled(c, self.5) else {
+                return;
+            };
             let mut info: BITMAPINFO = zeroed();
             info.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as _;
             info.bmiHeader.biWidth = t.width as i32;

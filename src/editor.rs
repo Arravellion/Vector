@@ -202,6 +202,40 @@ impl App {
     }
     unsafe fn choose_action(&mut self, w: HWND, id: usize) {
         match id {
+            44..=46 => {
+                let Some(&i) = self.list().get(self.pos) else {
+                    return;
+                };
+                let c = &self.h.0[i];
+                if c.format != 13 || (c.private && self.p.v[6] == 0) {
+                    return;
+                }
+                let Some(text) = c.data.read(|bytes| {
+                    let units: Vec<_> = bytes
+                        .chunks_exact(2)
+                        .map(|b| u16::from_le_bytes([b[0], b[1]]))
+                        .take_while(|v| *v != 0)
+                        .collect();
+                    String::from_utf16_lossy(&units)
+                }) else {
+                    return;
+                };
+                let value = match id {
+                    44 => text.trim().to_owned(),
+                    45 => text.to_uppercase(),
+                    _ => text.to_lowercase(),
+                };
+                let bytes = wide(&value)
+                    .into_iter()
+                    .flat_map(u16::to_le_bytes)
+                    .collect();
+                self.status = if Clip::new(13, bytes).is_some_and(|c| write(w, &c)) {
+                    self.own = GetClipboardSequenceNumber();
+                    self.p.tr("Copied", "Disalin")
+                } else {
+                    self.p.tr("Cannot copy text", "Gagal menyalin teks")
+                };
+            }
             11 => self.begin_edit(w, true),
             12 | 13 if self.only && self.job.is_none() => {
                 let (Some(&i), Some(&j)) = (
@@ -239,10 +273,23 @@ impl App {
             }
             17 => self.remove_selection(w, None),
             18 => self.undo_removal(w),
-            1..=5 => self.act(w, id as u32),
-            20..=28 => {
+            1..=5 | 10 | 40..=43 => self.act(w, id as u32),
+            20..=33 => {
                 let tag = [
-                    "", "#text", "#image", "#video", "#file", "#link", "#color", "#code", "~",
+                    "",
+                    "#text",
+                    "#image",
+                    "#video",
+                    "#file",
+                    "#link",
+                    "#color",
+                    "#code",
+                    "~",
+                    "#today",
+                    "#yesterday",
+                    "#work",
+                    "#personal",
+                    "#ideas",
                 ][id - 20];
                 let old = String::from_utf16_lossy(&self.query);
                 let text = old
@@ -274,7 +321,15 @@ unsafe fn popup(w: HWND, filter: bool, l: isize) {
         x: l as i16 as i32,
         y: (l >> 16) as i16 as i32,
     };
-    if filter || l == -1 {
+    if filter {
+        let Area(x, y, _, height) = Hit::Filter.area(0);
+        let d = client_scale(w);
+        pt = POINT {
+            x: px(x, d),
+            y: px(y + height, d),
+        };
+        ClientToScreen(w, &mut pt);
+    } else if l == -1 {
         GetCursorPos(&mut pt);
     }
     let mut client = pt;
@@ -308,6 +363,11 @@ unsafe fn popup(w: HWND, filter: bool, l: isize) {
                 p.tr("Colors", "Warna"),
                 p.tr("Code", "Kode"),
                 p.tr("Fuzzy search    ~", "Pencarian samar    ~"),
+                p.tr("Today", "Hari ini"),
+                p.tr("Yesterday", "Kemarin"),
+                p.tr("Work", "Kerja"),
+                p.tr("Personal", "Pribadi"),
+                p.tr("Ideas", "Ide"),
             ]
             .iter()
             .enumerate()
@@ -335,11 +395,33 @@ unsafe fn popup(w: HWND, filter: bool, l: isize) {
             add(2, p.tr("Copy    Ctrl+C", "Salin    Ctrl+C"));
             if c.format == 13 && !(c.private && p.v[6] == 0) {
                 add(
+                    10,
+                    p.tr(
+                        "Paste plain text    Ctrl+Shift+V",
+                        "Tempel teks biasa    Ctrl+Shift+V",
+                    ),
+                );
+                add(
                     11,
                     p.tr("Edit before paste    F7", "Edit sebelum tempel    F7"),
-                )
+                );
+                add(44, p.tr("Copy trimmed", "Salin tanpa spasi luar"));
+                add(45, p.tr("Copy uppercase", "Salin huruf besar"));
+                add(46, p.tr("Copy lowercase", "Salin huruf kecil"));
             }
             add(3, if c.pin { "Unpin" } else { "Pin" });
+            if c.collection != 0 {
+                add(40, p.tr("Remove from collection", "Keluarkan dari koleksi"))
+            }
+            for (group, label) in [
+                (1, p.tr("Pin to Work", "Pin ke Kerja")),
+                (2, p.tr("Pin to Personal", "Pin ke Pribadi")),
+                (3, p.tr("Pin to Ideas", "Pin ke Ide")),
+            ] {
+                if group != c.collection {
+                    add(40 + group as usize, label)
+                }
+            }
             if a.only {
                 if a.pos > 0 {
                     add(12, p.tr("Move up", "Naik"))
