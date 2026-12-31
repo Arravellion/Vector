@@ -15,6 +15,7 @@ include!("files.rs");
 include!("images.rs");
 include!("payload.rs");
 include!("cache.rs");
+include!("selection.rs");
 include!("preferences.rs");
 include!("winv.rs");
 include!("targets.rs");
@@ -34,6 +35,7 @@ struct Clip {
     pin: bool,
     created: u64,
     private: bool,
+    source: Option<Arc<str>>,
 }
 fn dib(b: &[u8]) -> Option<(i32, i32)> {
     let (w, h, len) = dib_dimensions(b)?;
@@ -86,6 +88,7 @@ impl Clip {
         Some(Self {
             format,
             data: Arc::new(Payload::new(data)),
+            source: None,
             private: format == 13 && sensitive(&label),
             created: now(),
             label: label.into(),

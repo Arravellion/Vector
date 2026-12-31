@@ -60,7 +60,9 @@ unsafe fn get_medium(obj: &Object, f: u32, index: i32, types: u32) -> Option<Med
     Some(Medium(result))
 }
 unsafe fn drop_files() -> Option<Clip> {
-    let h = GetClipboardData(FILES);
+    clip_from_drop(GetClipboardData(FILES))
+}
+unsafe fn clip_from_drop(h: HDROP) -> Option<Clip> {
     if h.is_null() {
         return None;
     }
@@ -84,8 +86,8 @@ unsafe fn drop_files() -> Option<Clip> {
     }
     file_clip(&paths)
 }
-#[derive(Clone, Copy)]
 struct VideoRequest {
+    source: Option<Arc<str>>,
     sequence: u32,
     format: u32,
     ext: &'static str,
@@ -112,6 +114,7 @@ unsafe fn request_video() -> Option<VideoRequest> {
                     .collect();
                 if let Some(ext) = video_ext(&String::from_utf16_lossy(&name)) {
                     return Some(VideoRequest {
+                        source: None,
                         sequence: GetClipboardSequenceNumber(),
                         format: content,
                         ext,
@@ -131,6 +134,7 @@ unsafe fn request_video() -> Option<VideoRequest> {
         let format = RegisterClipboardFormatW(wide(mime).as_ptr());
         if format != 0 && IsClipboardFormatAvailable(format) != 0 {
             return Some(VideoRequest {
+                source: None,
                 sequence,
                 format,
                 ext,
@@ -246,9 +250,11 @@ unsafe fn stream_video(req: VideoRequest) -> Option<Clip> {
         let _ = fs::remove_file(path);
         return None;
     }
-    file_clip(&[path.to_str()?.into()])
+    let mut c = file_clip(&[path.to_str()?.into()])?;
+    c.source = req.source;
+    Some(c)
 }
-unsafe fn thumbnail(path: &str) -> Option<Clip> {
+unsafe fn thumbnail(path: &str, large: bool) -> Option<Clip> {
     let _ole = OleSession::new()?;
     let mut ptr = nil();
     let id = windows_sys::core::GUID::from_u128(0xbcc18b79_ba16_442f_80c4_8a590c48046b);
@@ -260,7 +266,11 @@ unsafe fn thumbnail(path: &str) -> Option<Clip> {
     let mut bitmap = nil();
     if (factory.table::<Image>().first)(
         ptr,
-        SIZE { cx: 96, cy: 76 },
+        if large {
+            SIZE { cx: 376, cy: 300 }
+        } else {
+            SIZE { cx: 96, cy: 76 }
+        },
         SIIGBF_THUMBNAILONLY,
         &mut bitmap,
     ) < 0
@@ -279,7 +289,7 @@ unsafe fn thumbnail(path: &str) -> Option<Clip> {
             return None;
         }
         let (w, h) = (bm.bmWidth, bm.bmHeight);
-        if !(1..=192).contains(&w) || !(1..=152).contains(&h) {
+        if !(1..=512).contains(&w) || !(1..=512).contains(&h) {
             return None;
         }
         let mut info: BITMAPINFO = zeroed();
@@ -321,8 +331,9 @@ struct FileInfo {
     detail: String,
     thumb: Option<Clip>,
     missing: bool,
+    quality: u8,
 }
-fn inspect_files(c: &Clip, preview: bool) -> Option<FileInfo> {
+fn inspect_files(c: &Clip, quality: u8) -> Option<FileInfo> {
     let paths = c.paths()?;
     let mut bytes = 0u64;
     let mut missing = false;
@@ -351,8 +362,8 @@ fn inspect_files(c: &Clip, preview: bool) -> Option<FileInfo> {
     } else {
         size
     };
-    let thumb = if preview && !missing && !folder && !paths[0].starts_with(r"\\") && c.video() {
-        unsafe { thumbnail(&paths[0]) }
+    let thumb = if quality > 0 && !missing && !folder && !paths[0].starts_with(r"\\") && c.video() {
+        unsafe { thumbnail(&paths[0], quality == 2) }
     } else {
         None
     };
@@ -361,6 +372,7 @@ fn inspect_files(c: &Clip, preview: bool) -> Option<FileInfo> {
         detail,
         thumb,
         missing,
+        quality,
     })
 }
 impl App {
@@ -379,18 +391,26 @@ impl App {
             return;
         }
         self.file_details.retain(|t| t.key.strong_count() > 0);
-        let Some(c) = self
-            .list()
-            .iter()
-            .skip(self.top)
-            .take(6)
-            .map(|&i| &self.h.0[i])
-            .find(|c| c.format == FILES && self.file_info(c).is_none())
-            .cloned()
-        else {
+        let current = self.list().get(self.pos).copied();
+        let quality = |i: usize| {
+            if self.p.v[22] != 0 || !self.h.0[i].video() {
+                0
+            } else if self.preview && current == Some(i) {
+                2
+            } else {
+                1
+            }
+        };
+        let Some(&i) = self.list().iter().skip(self.top).take(6).find(|&&i| {
+            let c = &self.h.0[i];
+            (!self.preview || current == Some(i))
+                && c.format == FILES
+                && self.file_info(c).is_none_or(|d| d.quality < quality(i))
+        }) else {
             return;
         };
-        let preview = self.p.v[22] == 0;
+        let c = self.h.0[i].clone();
+        let preview = quality(i);
         let dest = w as usize;
         self.info_job = std::thread::Builder::new()
             .spawn(move || {

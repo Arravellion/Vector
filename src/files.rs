@@ -190,3 +190,26 @@ fn file_filter_and_age() {
     assert_eq!(elapsed_label(86400), "1d");
     assert_eq!(CACHE_LIMIT, 104857600);
 }
+
+// Only allow local absolute video files for explicit playback.
+fn playable(path: &str) -> bool {
+    let b = path.as_bytes();
+    b.len() > 3
+        && b[0].is_ascii_alphabetic()
+        && &b[1..3] == b":\\"
+        && !path[3..].contains([':', '?', '#', '"', '/'])
+        && video_ext(path).is_some()
+}
+#[test]
+fn playback_is_local_video_only() {
+    assert!(playable(r"C:\Media\A.MP4"));
+    for bad in [
+        r"\\server\video.mov",
+        r"C:\video.mp4.exe",
+        r"C:\file.exe#ok.mp4",
+        r"C:\file:fake.mp4",
+        "https://host/a.mp4",
+    ] {
+        assert!(!playable(bad))
+    }
+}

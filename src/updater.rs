@@ -155,7 +155,14 @@ unsafe fn check_version(auto: bool) -> Option<usize> {
     fs::write(&tmp, setup).ok()?;
     fs::rename(&tmp, &pkg).ok()?;
     let marker = crypt(format!("{ver}\n{digest}").as_bytes(), true)?;
-    fs::write(auxiliary("upgrade.ready")?, marker).ok()?;
+    let ready = auxiliary("upgrade.ready")?;
+    let tmp = auxiliary("upgrade.marker.tmp")?;
+    fs::write(&tmp, marker).ok()?;
+    if !auto_enabled() {
+        let _ = fs::remove_file(tmp);
+        return None;
+    }
+    fs::rename(tmp, ready).ok()?;
     Some(3)
 }
 unsafe fn apply_pending(background: bool) -> Option<()> {
@@ -184,13 +191,17 @@ unsafe fn apply_pending(background: bool) -> Option<()> {
     if !matches_setup(&fs::read(&exe).ok()?, digest) {
         return None;
     }
-    fs::remove_file(marker).ok()?;
     let mut cmd = std::process::Command::new(&exe);
     cmd.args(["/S", "/RELAYUPDATE=1"]);
     if background {
         cmd.arg("/RELAYHIDDEN=1");
     }
-    cmd.spawn().ok()?;
+    if cmd.spawn().is_err() {
+        drop(_lock);
+        let _ = fs::rename(&exe, &pkg);
+        return None;
+    }
+    let _ = fs::remove_file(marker);
     Some(())
 }
 impl App {

@@ -15,7 +15,7 @@ impl SearchCache {
         let folded = String::from_utf16_lossy(query).to_lowercase();
         let narrow = self.valid
             && self.flags == (only, mask)
-            && !folded.contains('#')
+            && !folded.contains(['#', '@', '~'])
             && folded.starts_with(&self.folded);
         if !narrow {
             self.result.clear();
@@ -42,6 +42,11 @@ impl SearchCache {
                 "#link" => is_link(&c.label),
                 "#color" | "#warna" => hex_color(&c.label).is_some(),
                 "#code" | "#kode" => is_code(&c.label),
+                _ if q.starts_with('@') => c
+                    .source
+                    .as_deref()
+                    .is_some_and(|s| s.contains(&q[1..]) || s.replace(' ', "_").contains(&q[1..])),
+                _ if q.starts_with('~') => fuzzy(&c.label, &q[1..]),
                 _ => matches_label(&c.label, q),
             })
         });
@@ -51,6 +56,32 @@ impl SearchCache {
         self.flags = (only, mask);
         self.valid = true;
     }
+}
+fn fuzzy(label: &str, q: &str) -> bool {
+    let mut letters = label.chars().flat_map(char::to_lowercase);
+    q.chars().all(|needle| letters.any(|c| c == needle))
+}
+#[test]
+fn source_fuzzy_and_masking() {
+    let mut c = Clip::new(13, vec![65, 0, 0, 0]).unwrap();
+    c.source = Some("notepad".into());
+    c.label = "Clipboard Manager".into();
+    let mut h = History::default();
+    h.add(c);
+    for (q, n) in [
+        ("@note #text ~clpm", 1),
+        ("@browser", 0),
+        ("clpm", 0),
+        ("~xzc", 0),
+    ] {
+        let mut cache = SearchCache::default();
+        cache.refresh(&h, &q.encode_utf16().collect::<Vec<_>>(), false, true);
+        assert_eq!(cache.result.len(), n);
+    }
+    h.0[0].private = true;
+    let mut cache = SearchCache::default();
+    cache.refresh(&h, &"@note".encode_utf16().collect::<Vec<_>>(), false, true);
+    assert!(cache.result.is_empty());
 }
 fn matches_label(label: &str, q: &str) -> bool {
     if q.is_empty() {

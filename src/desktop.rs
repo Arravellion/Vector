@@ -121,7 +121,7 @@ unsafe fn capture(
     e: &[String],
     prev: Option<&Clip>,
 ) -> Result<Option<Clip>, ()> {
-    capture_inner(w, p, e, prev, &mut None)
+    capture_inner(w, p, e, prev, &mut None, &mut None)
 }
 unsafe fn capture_inner(
     hwnd: HWND,
@@ -129,6 +129,7 @@ unsafe fn capture_inner(
     excluded: &[String],
     previous: Option<&Clip>,
     video: &mut Option<VideoRequest>,
+    source: &mut Option<Arc<str>>,
 ) -> Result<Option<Clip>, ()> {
     if OpenClipboard(hwnd) == 0 {
         return Err(());
@@ -159,6 +160,10 @@ unsafe fn capture_inner(
             CloseHandle(proc);
             if ok != 0 {
                 let s = String::from_utf16_lossy(&buf[..n as usize]).to_lowercase();
+                *source = s
+                    .rsplit('\\')
+                    .next()
+                    .map(|name| Arc::from(name.trim_end_matches(".exe")));
                 if excluded
                     .iter()
                     .any(|name| s.rsplit('\\').next() == Some(name.as_str()))
@@ -242,22 +247,32 @@ unsafe fn capture_inner(
     }
     Ok(text.and_then(|data| Clip::new(13, data)))
 }
-unsafe fn write(hwnd: HWND, c: &Clip) -> bool {
+unsafe fn global_copy(c: &Clip) -> Option<HGLOBAL> {
     let h = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, c.data.len());
     if h.is_null() {
-        return false;
+        return None;
     }
     let p = GlobalLock(h);
     if p.is_null() {
         GlobalFree(h);
-        return false;
+        return None;
     }
     let copied = c
         .data
         .read(|b| std::ptr::copy_nonoverlapping(b.as_ptr(), p.cast(), b.len()))
         .is_some();
     GlobalUnlock(h);
-    if !copied || OpenClipboard(hwnd) == 0 {
+    if !copied {
+        GlobalFree(h);
+        return None;
+    }
+    Some(h)
+}
+unsafe fn write(hwnd: HWND, c: &Clip) -> bool {
+    let Some(h) = global_copy(c) else {
+        return false;
+    };
+    if OpenClipboard(hwnd) == 0 {
         GlobalFree(h);
         return false;
     }
@@ -291,6 +306,10 @@ const OPEN_SETTINGS: u32 = WM_APP + 5;
 #[derive(Default)]
 struct App {
     p: Prefs,
+    selection: Selection,
+    drag_start: Option<(i32, i32, Weak<Payload>)>,
+    drag_clip: Option<Clip>,
+    closing: Option<std::time::Instant>,
     edit: HWND,
     edit_font: HFONT,
     draft: bool,
@@ -310,6 +329,7 @@ struct App {
     ram: usize,
     cpu_start: Option<(std::time::Instant, u64)>,
     cpu: Option<f64>,
+    open_ms: Option<u128>,
     hover_start: Option<std::time::Instant>,
     animate: bool,
     defer_thumbs: bool,
@@ -345,6 +365,7 @@ include!("media.rs");
 include!("storage.rs");
 include!("settings.rs");
 include!("pointer.rs");
+include!("actions.rs");
 impl App {
     fn list(&self) -> &[usize] {
         &self.search.result
@@ -352,6 +373,12 @@ impl App {
     fn clamp(&mut self) {
         self.search
             .refresh(&self.h, &self.query, self.only, self.p.v[6] == 0);
+        self.selection.keys.retain(|key| {
+            self.search
+                .result
+                .iter()
+                .any(|&i| !self.h.0[i].pin && key.as_ptr() == Arc::as_ptr(&self.h.0[i].data))
+        });
         let count = self.list().len();
         self.pos = self.pos.min(count.saturating_sub(1));
         self.top = self
@@ -363,6 +390,11 @@ impl App {
     }
     unsafe fn show(&mut self, w: HWND) {
         self.end_edit(w);
+        if self.closing.take().is_some() {
+            KillTimer(w, 13);
+            ShowWindow(w, SW_HIDE);
+        }
+        self.selection = Selection::default();
         self.hint = false;
         self.scroll = false;
         self.deleting = None;
@@ -507,6 +539,7 @@ impl App {
             }
             4 => {
                 if self.confirm {
+                    self.selection = Selection::default();
                     self.h.clear_unpinned();
                     self.confirm = false
                 } else {
@@ -529,7 +562,7 @@ impl App {
                         next.0.remove(i);
                         self.begin_io(w, DiskOp::Save, next);
                     } else {
-                        self.h.0.remove(i);
+                        self.remove_selection(w, Some(i));
                     }
                 }
             }
@@ -544,7 +577,7 @@ impl App {
                 self.pos = 0
             }
             8 => {
-                ShowWindow(w, SW_HIDE);
+                self.dismiss(w);
             }
             9 => {
                 PostMessageW(w, WM_CLOSE, 0, 0);
@@ -581,6 +614,8 @@ impl App {
         }
         if changed {
             self.search.valid = false;
+            self.selection.undo.clear();
+            KillTimer(w, 12);
             if self.p.v[3] == 1 {
                 MessageBeep(0);
             }
@@ -596,9 +631,39 @@ impl App {
         }
     }
     unsafe fn event(&mut self, w: HWND, m: u32, k: usize, l: isize) {
+        if m == WM_TIMER && k == 12 {
+            KillTimer(w, 12);
+            self.selection.undo.clear();
+            self.status = "";
+            InvalidateRect(w, nil(), 0);
+            return;
+        }
+        if m == WM_TIMER && k == 13 {
+            if let Some(t) = self.closing {
+                let p = (t.elapsed().as_secs_f32() / 0.12).min(1.);
+                if p < 1. && IsWindowVisible(w) != 0 {
+                    SetLayeredWindowAttributes(w, 0, (255. * (1. - p * p)) as u8, LWA_ALPHA);
+                    return;
+                }
+                self.closing = None;
+                ShowWindow(w, SW_HIDE);
+            }
+            KillTimer(w, 13);
+            return;
+        }
+        if self.closing.is_some()
+            && matches!(
+                m,
+                WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_LBUTTONUP | WM_KEYDOWN | WM_CHAR | WM_MOUSEWHEEL
+            )
+        {
+            return;
+        }
         if m == WM_TIMER && k == 11 {
             if let Some(dir) = cache_path().filter(|d| d.exists()) {
                 let _ = std::thread::Builder::new().spawn(move || cache_remaining(&dir));
+            } else {
+                KillTimer(w, 11);
             }
             return;
         }
@@ -666,6 +731,9 @@ impl App {
             self.pos = 0;
             self.clamp();
             InvalidateRect(w, nil(), 0);
+            return;
+        }
+        if m == WM_CHAR && (IsWindowVisible(w) == 0 || k == 32 && down(VK_CONTROL)) {
             return;
         }
         if m == WM_CHAR
@@ -780,6 +848,7 @@ impl App {
             return;
         }
         if m == WM_KEYDOWN && k == VK_F4 as usize && l & (1 << 30) == 0 {
+            self.selection = Selection::default();
             self.privacy = !self.privacy;
             self.preview = false;
             self.query.clear();
@@ -800,6 +869,23 @@ impl App {
             }
             return;
         }
+        if self.preview && m == WM_KEYDOWN && k == VK_SPACE as usize && l & (1 << 30) == 0 {
+            if self.p.v[22] != 0 {
+                return;
+            }
+            if let Some(path) = self
+                .list()
+                .get(self.pos)
+                .and_then(|&i| self.h.0[i].paths())
+                .and_then(|paths| paths.into_iter().next())
+                .filter(|path| playable(path))
+            {
+                self.preview = false;
+                ShowWindow(w, SW_HIDE);
+                open_file(w, &path);
+            }
+            return;
+        }
         if self.preview
             && matches!(
                 m,
@@ -808,6 +894,7 @@ impl App {
         {
             if m == WM_LBUTTONDOWN || (m == WM_KEYDOWN && l & (1 << 30) == 0) {
                 self.preview = false;
+                self.file_details.retain(|f| f.quality < 2);
                 InvalidateRect(w, nil(), 0);
             }
             return;
@@ -847,15 +934,20 @@ impl App {
         match m {
             INFO_DONE => {
                 if let Some(t) = self.info_job.take().and_then(|j| j.join().ok().flatten()) {
-                    if IsWindowVisible(w) != 0 && !self.privacy {
+                    if IsWindowVisible(w) != 0
+                        && !self.privacy
+                        && t.key.strong_count() != 0
+                        && (t.quality < 2 || self.preview)
+                    {
+                        self.file_details.retain(|v| !v.key.ptr_eq(&t.key));
                         self.file_details.insert(0, t);
                         self.file_details.truncate(6);
                     }
                 }
             }
             MEDIA_DONE => {
-                SetTimer(w, 11, 86400000, None);
                 if let Some(c) = self.media_job.take().and_then(|j| j.join().ok().flatten()) {
+                    SetTimer(w, 11, 86400000, None);
                     if !self.paused && !self.privacy {
                         if self.job.is_some() {
                             self.inbox.push(c, &self.p)
@@ -885,7 +977,8 @@ impl App {
                 return;
             }
             UPDATE_DONE => {
-                self.ready = k == 3;
+                self.ready = k == 3 && auto_enabled()
+                    || self.ready && auxiliary("upgrade.ready").is_some_and(|p| p.is_file());
                 if l == 0 && k != 3 {
                     self.checking = false;
                     return;
@@ -965,14 +1058,20 @@ impl App {
                     return;
                 }
                 let mut video = None;
-                let captured = capture_inner(
+                let mut source = None;
+                let mut captured = capture_inner(
                     w,
                     &self.p,
                     &self.excluded.names,
                     self.h.0.first(),
                     &mut video,
+                    &mut source,
                 );
-                if let Some(req) = video {
+                if let Ok(Some(c)) = &mut captured {
+                    c.source = source.clone()
+                }
+                if let Some(mut req) = video {
+                    req.source = source;
                     self.start_video(w, req);
                 }
                 if captured.is_ok() {
@@ -991,7 +1090,7 @@ impl App {
                     }
                     Err(_) if self.retry > 0 => {
                         self.retry -= 1;
-                        SetTimer(w, 1, 20 * (10 - self.retry as u32), None);
+                        SetTimer(w, 1, 10 * (10 - self.retry as u32).pow(2).min(24), None);
                     }
                     _ => return,
                 }
@@ -1034,6 +1133,14 @@ impl App {
                     k as u16
                 };
                 match key {
+                    VK_SPACE if down(VK_CONTROL) => {
+                        if let Some(&i) = self.list().get(self.pos) {
+                            self.selection.toggle(&self.h.0[i]);
+                        }
+                    }
+                    VK_ESCAPE if !self.selection.keys.is_empty() => self.selection.keys.clear(),
+                    VK_DELETE if !self.selection.keys.is_empty() => self.remove_selection(w, None),
+                    VK_Z if down(VK_CONTROL) => self.undo_removal(w),
                     VK_F7 => self.begin_edit(w, true),
                     VK_F if down(VK_CONTROL) => self.begin_edit(w, false),
                     VK_A | VK_V if down(VK_CONTROL) && !down(VK_SHIFT) && !down(VK_MENU) => {
@@ -1085,7 +1192,7 @@ impl App {
                         self.act(w, 10)
                     }
                     VK_RETURN => self.act(w, 1),
-                    VK_DELETE => self.act(w, 5),
+                    VK_DELETE if l & (1 << 30) == 0 => self.act(w, 5),
                     80 if down(VK_CONTROL) => self.act(w, 3),
                     67 if down(VK_CONTROL) => self.act(w, 2),
                     76 if down(VK_CONTROL) => {
@@ -1197,6 +1304,50 @@ unsafe fn clear_fade(w: HWND) {
 }
 unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
     match m {
+        WM_DROPFILES => {
+            let h = k as HDROP;
+            STATE.with(|s| {
+                if let Ok(mut a) = s.try_borrow_mut() {
+                    if !a.paused && !a.privacy && !a.settings_open && !a.draft {
+                        if let Some(mut c) = clip_from_drop(h) {
+                            c.source = Some("drop".into());
+                            if a.job.is_some() {
+                                let p = a.p.clone();
+                                a.inbox.push(c, &p)
+                            } else {
+                                a.receive(w, std::iter::once(c))
+                            }
+                            InvalidateRect(w, nil(), 0);
+                        }
+                    }
+                }
+            });
+            DragFinish(h);
+            return 0;
+        }
+        DRAG_CLIP => {
+            let clip = STATE.with(|s| {
+                s.try_borrow_mut().ok().and_then(|mut a| {
+                    a.drag_clip
+                        .take()
+                        .filter(|_| !a.privacy && IsWindowVisible(w) != 0)
+                })
+            });
+            if let Some(c) = clip {
+                let _ = drag_out(w, &c);
+            }
+            return 0;
+        }
+        RELEASE_CACHE => {
+            if IsWindowVisible(w) == 0 {
+                STATE.with(|s| {
+                    if let Ok(mut a) = s.try_borrow_mut() {
+                        a.discard_ui(w);
+                    }
+                });
+            }
+            return 0;
+        }
         WM_CONTEXTMENU | FILTER_MENU => {
             popup(w, m == FILTER_MENU, l);
             return 0;
@@ -1226,6 +1377,14 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
                 return HTCAPTION as isize;
             }
             return HTCLIENT as isize;
+        }
+        shortcut::ROUTE_CHANGED => {
+            if !shortcut::registered()
+                && STATE.with(|s| s.try_borrow().is_ok_and(|a| a.p.v[5] == 1))
+            {
+                shortcut::recover(w);
+            }
+            return 0;
         }
         WM_POWERBROADCAST if k == PBT_APMRESUMEAUTOMATIC as usize => {
             PostMessageW(w, RECONNECT, 0, 0);
@@ -1289,10 +1448,11 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
         }
         WM_PAINT => paint(w),
         WM_SHOWWINDOW if k == 0 => {
-            for timer in [4, 5, 6, 7, 8, 9] {
+            for timer in [4, 5, 6, 7, 8, 9, 12, 13] {
                 KillTimer(w, timer);
             }
             clear_fade(w);
+            PostMessageW(w, RELEASE_CACHE, 0, 0);
             release_surface();
             return DefWindowProcW(w, m, k, l);
         }
@@ -1387,6 +1547,13 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
         | OPEN_SETTINGS | WM_CLIPBOARDUPDATE | WM_TIMER | WM_LBUTTONUP | WM_MOUSEMOVE
         | WM_MOUSELEAVE | WM_LBUTTONDOWN | WM_CAPTURECHANGED | WM_CANCELMODE | WM_MOUSEWHEEL
         | WM_KEYDOWN | WM_CHAR => {
+            let open = if matches!(m, WIN_V | WM_HOTKEY | OPEN_PANEL | OPEN_SETTINGS)
+                && IsWindowVisible(w) == 0
+            {
+                Some(std::time::Instant::now())
+            } else {
+                None
+            };
             STATE.with(|s| {
                 if let Ok(mut a) = s.try_borrow_mut() {
                     a.event(w, m, k, l);
@@ -1423,6 +1590,13 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
                 && IsWindowVisible(w) != 0
             {
                 UpdateWindow(w);
+                if let Some(start) = open {
+                    STATE.with(|s| {
+                        if let Ok(mut a) = s.try_borrow_mut() {
+                            a.open_ms = Some(start.elapsed().as_millis());
+                        }
+                    })
+                }
             }
         }
         EVENT => {
@@ -1436,6 +1610,24 @@ pub unsafe fn run() {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     let id = w!("RelayClip.Panel.v1");
     let args: Vec<_> = std::env::args().skip(1).collect();
+    if args.iter().any(|s| s == "--verify-install") {
+        let ok = std::env::current_exe()
+            .ok()
+            .and_then(|path| {
+                path.parent().map(|d| {
+                    [
+                        "GUIDE.md",
+                        "LICENSE",
+                        "THIRD-PARTY-NOTICES.txt",
+                        "Uninstall.exe",
+                    ]
+                    .iter()
+                    .all(|n| d.join(n).is_file())
+                })
+            })
+            .unwrap_or(false);
+        std::process::exit(if ok { 0 } else { 3 });
+    }
     let background = args
         .iter()
         .any(|s| matches!(s.as_str(), "--background" | "--tray"));
@@ -1579,6 +1771,7 @@ pub unsafe fn run() {
         alert(alert_text("Could not start Relay.", "Gagal memulai Relay."));
         return;
     }
+    DragAcceptFiles(w, 1);
     if cache_path().is_some_and(|d| d.exists()) {
         SetTimer(w, 11, 86400000, None);
     }

@@ -30,7 +30,7 @@ unsafe extern "system" fn edit_proc(
                 && (matches!(
                     key,
                     VK_UP | VK_DOWN | VK_TAB | VK_F2 | VK_F3 | VK_F4 | VK_F5 | VK_F6 | VK_F7
-                ) || down(VK_CONTROL) && matches!(key, VK_L | VK_P | 0x31..=0x36))
+                ) || down(VK_CONTROL) && matches!(key, VK_L | VK_P | VK_SPACE | 0x31..=0x36))
             {
                 PostMessageW(w, EDIT_PASS, k, l);
                 return 0;
@@ -219,14 +219,50 @@ impl App {
                 self.pos = if id == 12 { self.pos - 1 } else { self.pos + 1 };
                 self.begin_io(w, DiskOp::Save, h);
             }
+            14 => {
+                if let Some(&i) = self.list().get(self.pos) {
+                    self.selection.toggle(&self.h.0[i])
+                }
+            }
+            16 => {
+                if let Some(app) = self
+                    .list()
+                    .get(self.pos)
+                    .and_then(|&i| self.h.0[i].source.as_ref())
+                {
+                    self.query = format!("@{}", app.replace(' ', "_"))
+                        .encode_utf16()
+                        .collect();
+                    self.pos = 0;
+                    self.clamp();
+                }
+            }
+            17 => self.remove_selection(w, None),
+            18 => self.undo_removal(w),
             1..=5 => self.act(w, id as u32),
-            20..=27 => {
+            20..=28 => {
                 let tag = [
-                    "", "#text", "#image", "#video", "#file", "#link", "#color", "#code",
+                    "", "#text", "#image", "#video", "#file", "#link", "#color", "#code", "~",
                 ][id - 20];
-                self.query = tag.encode_utf16().collect();
+                let old = String::from_utf16_lossy(&self.query);
+                let text = old
+                    .split_whitespace()
+                    .filter(|s| !s.starts_with('#'))
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                let q = if id == 20 {
+                    String::new()
+                } else if id == 28 {
+                    format!("~{}", text.trim_start_matches('~'))
+                } else {
+                    format!("{tag} {text}")
+                };
+                self.query = q.encode_utf16().take(96).collect();
                 self.pos = 0;
                 self.clamp();
+                if id != 20 {
+                    self.begin_edit(w, false);
+                }
             }
             _ => {}
         }
@@ -271,6 +307,7 @@ unsafe fn popup(w: HWND, filter: bool, l: isize) {
                 p.tr("Links", "Tautan"),
                 p.tr("Colors", "Warna"),
                 p.tr("Code", "Kode"),
+                p.tr("Fuzzy search    ~", "Pencarian samar    ~"),
             ]
             .iter()
             .enumerate()
@@ -310,6 +347,21 @@ unsafe fn popup(w: HWND, filter: bool, l: isize) {
                 if a.pos + 1 < a.list().len() {
                     add(13, p.tr("Move down", "Turun"))
                 }
+            }
+            if !c.pin {
+                add(14, p.tr("Select    Ctrl+Click", "Pilih    Ctrl+Klik"));
+            }
+            if c.source.is_some() && !(c.private && a.p.v[6] == 0) {
+                add(16, p.tr("Filter by app", "Filter aplikasi"));
+            }
+            if !a.selection.keys.is_empty() {
+                add(17, p.tr("Delete selection", "Hapus pilihan"));
+            }
+            if !a.selection.undo.is_empty() {
+                add(
+                    18,
+                    p.tr("Undo delete    Ctrl+Z", "Batalkan hapus    Ctrl+Z"),
+                );
             }
             add(5, p.tr("Delete", "Hapus"));
         }

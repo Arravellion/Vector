@@ -85,8 +85,19 @@ jobs:
           $version = (Get-Content Cargo.toml | Select-String '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
           New-Item -ItemType Directory release -Force | Out-Null
           $numeric = ($version -split '[-+]')[0]
+          $env:Path = "C:\mingw64\bin;C:\msys64\mingw64\bin;$env:Path"
+          if (!(Get-Command gcc -ErrorAction SilentlyContinue) -or !(Get-Command windres -ErrorAction SilentlyContinue)) {
+            choco install mingw --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'MinGW installation failed' }
+            $env:Path = "C:\ProgramData\mingw64\mingw64\bin;$env:Path"
+          }
+          & windres -i installer/Wizard.rc -O coff -o dist/wizard.o
+          if ($LASTEXITCODE -ne 0) { throw 'Wizard resources failed' }
+          & gcc -Wall -Wextra -Os -s -municode -mwindows -o dist/Wizard.exe installer/Wizard.c dist/wizard.o -ldwmapi -lgdi32 -lshell32
+          if ($LASTEXITCODE -ne 0) { throw 'Wizard compilation failed' }
           & $compiler /V2 "/DVERSION=$version" "/DNUMERIC_VERSION=$numeric" installer\Relay.nsi
           if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed' }
+          Remove-Item -LiteralPath dist/wizard.o,dist/Wizard.exe
           $setup = (Resolve-Path "release/Relay-Setup-$version-x64.exe").Path
           $dir = Join-Path $env:LOCALAPPDATA 'Programs\Relay'
           $link = Join-Path ([Environment]::GetFolderPath('Programs')) 'Relay.lnk'
@@ -96,8 +107,12 @@ jobs:
           foreach ($doc in 'LICENSE', 'THIRD-PARTY-NOTICES.txt', 'GUIDE.md') {
             if ((Get-FileHash "$dir/$doc" -ErrorAction Stop).Hash -ne (Get-FileHash "dist/$doc").Hash) { throw "Installed document mismatch $doc" }
           }
-          $again = Start-Process $setup -ArgumentList '/S' -Wait -PassThru
+          $verify = Start-Process "$dir\Relay.exe" -ArgumentList '--verify-install' -Wait -PassThru
+          if ($verify.ExitCode -ne 0) { throw 'Installed package check failed' }
+          $again = Start-Process $setup -ArgumentList '/S /RELAYUI=41' -Wait -PassThru
           if ($again.ExitCode -ne 0 -or (Get-FileHash "$dir\Relay.exe").Hash -ne (Get-FileHash dist/Relay.exe).Hash) { throw 'Update failed' }
+          $settings = Join-Path $env:LOCALAPPDATA 'RelayClip\settings.dat'
+          if (!(Test-Path $settings) -or [IO.File]::ReadAllBytes($settings)[9] -ne 1) { throw 'Wizard settings failed' }
           $u = Start-Process "$dir\Uninstall.exe" -ArgumentList '/S' -PassThru -Wait
           if ($u.ExitCode -ne 0 -or (Test-Path "$dir\Relay.exe") -or (Test-Path $link)) { throw 'Uninstall failed' }
       - uses: actions/upload-artifact@v4

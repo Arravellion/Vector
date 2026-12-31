@@ -200,6 +200,7 @@ impl App {
         }
     }
     fn settings(&mut self, on: bool) {
+        self.selection = Selection::default();
         self.settings_open = on;
         self.preview = false;
         if on && self.page == 4 {
@@ -375,7 +376,7 @@ impl App {
             return;
         }
         let ok = match i {
-            33 if self.newer => open_file(w, RELEASES),
+            33 if self.newer || self.ready => open_file(w, RELEASES),
             33 => {
                 self.check_updates(w, true);
                 return;
@@ -392,6 +393,7 @@ impl App {
                 };
                 if auto_enabled() {
                     KillTimer(w, 10);
+                    self.ready = false;
                     let _ = fs::remove_file(auxiliary("upgrade.ready").unwrap());
                     fs::write(f, []).is_ok()
                 } else {

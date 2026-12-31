@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.0
+
+- Replace the old wizard with a single dark, DPI-aware setup window in English and Indonesian. Review all preferences and upgrade versions together.
+- Select unpinned clips, delete them together and undo the last deletion within 10 seconds. Search by source app and ordered letters.
+- Drag clips into compatible apps, drop files into Relay and request a larger video thumbnail with F3. Space uses the default player for local videos.
+- Release preview buffers on hide, reconnect the fallback shortcut on task-manager transitions and show first-paint timing in diagnostics.
+- Validate staged upgrades before deleting old files. Open release notes from the ready update row.
+
 ## 0.9.1
 
 - Refresh the guide and README for search, video storage, shortcuts and automatic updates.

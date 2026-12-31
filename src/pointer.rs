@@ -93,7 +93,28 @@ impl App {
         let dpi = client_scale(w);
         let x = units(l as i16 as i32, dpi);
         let y = units((l >> 16) as i16 as i32, dpi);
+        if m != WM_MOUSEMOVE && m != WM_LBUTTONDOWN {
+            self.drag_start = None;
+        }
         if m == WM_MOUSEMOVE {
+            if let Some((sx, sy, ref key)) = self.drag_start {
+                if GetCapture() == w
+                    && down(VK_LBUTTON)
+                    && ((x - sx).abs() >= 6 || (y - sy).abs() >= 6)
+                {
+                    self.drag_clip = self
+                        .h
+                        .0
+                        .iter()
+                        .find(|c| key.as_ptr() == Arc::as_ptr(&c.data))
+                        .cloned();
+                    self.drag_start = None;
+                    self.pointer.pressed = Hit::None;
+                    ReleaseCapture();
+                    PostMessageW(w, DRAG_CLIP, 0, 0);
+                    return;
+                }
+            }
             let was_keyboard = self.pointer.keyboard;
             if !self.pointer.moved(x, y) {
                 return;
@@ -139,6 +160,22 @@ impl App {
                 return;
             }
             self.end_edit(w);
+            self.drag_start = None;
+            if let Hit::Paste(row) = h {
+                if let Some(&i) = self.list().get(self.top + row) {
+                    let c = &self.h.0[i];
+                    if down(VK_CONTROL) || !self.selection.keys.is_empty() {
+                        self.selection.toggle(c);
+                        self.pos = self.top + row;
+                        self.pointer.pressed = Hit::None;
+                        InvalidateRect(w, nil(), 0);
+                        return;
+                    }
+                    if !(c.private && self.p.v[6] == 0) {
+                        self.drag_start = Some((x, y, Arc::downgrade(&c.data)));
+                    }
+                }
+            }
             if h.clickable() {
                 self.pointer.pressed = h;
                 SetCapture(w);
@@ -172,6 +209,7 @@ impl App {
                     self.act(w, 7)
                 }
             }
+            Hit::Clear if !self.selection.keys.is_empty() => self.remove_selection(w, None),
             Hit::Clear => self.act(w, 4),
             Hit::Tab(i) => {
                 self.page = i;

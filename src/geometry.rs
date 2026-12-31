@@ -57,7 +57,10 @@ fn fit_small_display() {
 
 fn animation_frame(seconds: f32, delta: i32) -> (i32, u8) {
     let remaining = (1.0 - seconds / 0.14).clamp(0., 1.);
-    let y = (delta as f32 * remaining.powi(3)).round() as i32;
+    // Critically damped travel, normalized to land exactly at the end.
+    let t = 1. - remaining;
+    let tail = 9.0 * (-8.0f32).exp();
+    let y = (delta as f32 * ((1. + 8. * t) * (-8. * t).exp() - tail) / (1. - tail)).round() as i32;
     let alpha = 255 - (73. * remaining * remaining).ceil() as u8;
     (y, alpha)
 }

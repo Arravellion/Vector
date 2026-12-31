@@ -52,7 +52,7 @@ Write-Output 'SHA-256 verified'
 | `#file` | References to files and folders. Keep originals in place. |
 | `#video` | Recognized video paths, supported temporary video streams and links with video extensions |
 
-Try `#video capture` to narrow the results. If a browser or chat app shares only a link or thumbnail, Relay retains the available data. It cannot retrieve the video from that link.
+Try `@explorer #video` for Explorer videos or `~clpm` to find “Clipboard Manager” by letters in order. Use `#video capture` to narrow the results. If a browser or chat app shares only a link or thumbnail, Relay retains the available data. It cannot retrieve the video from that link.
 
 ## 03 // Keyboard controls
 
@@ -66,13 +66,16 @@ Try `#video capture` to narrow the results. If a browser or chat app shares only
 | **Ctrl + P** · **Tab** | Toggle a pin or switch between history and pinned items |
 | **Ctrl + F** · **F7** | Search with #video or #file · edit text before pasting |
 | **Ctrl + L** · **Esc** | Clear the search or dismiss the panel |
+| **Ctrl + click** · **Ctrl + Space** | Select unpinned rows |
+| **Delete** · **Ctrl + Z** | Remove selected rows · undo the last unpinned deletion within 10 seconds |
+| **F3** then **Space** | Play a local video using its associated Windows player |
 | **F2** | Open settings |
 | **F5** · **F6** | Sample CPU and RAM · reconnect shortcuts |
 | **Ctrl + Enter** · **Esc** | Paste an edited draft · cancel editing |
 
 **Win + V** is enabled on fresh profiles. For existing profiles, select the Win + V option in Setup or enable **F2 → General → Replace Win + V**. Turn it off or quit Relay to restore the Windows shortcut. Task Manager and other elevated apps may still open Windows clipboard history.
 
-Drag the header to save a position. **F2 → Display → Panel size** cycles through Compact (default), Medium and Large. **F2 → General → Language** switches between English and Bahasa Indonesia immediately.
+Drag a clip to a compatible window to copy it. Drop files onto the open panel to add their paths. Drag the header to save a position. **F2 → Display → Panel size** cycles through Compact (default), Medium and Large. **F2 → General → Language** switches between English and Bahasa Indonesia immediately.
 
 ## 04 // Local storage
 
@@ -84,7 +87,7 @@ Drag the header to save a position. **F2 → Display → Panel size** cycles thr
 
 ## 05 // Build
 
-Use stable Rust with the x64 MSVC toolchain, Visual Studio C++ Build Tools, and the Windows SDK.
+Use stable Rust with the x64 MSVC toolchain, Visual Studio C++ Build Tools, and the Windows SDK. The installer additionally uses MinGW-w64 and NSIS. The setup window runs only during installation and removal.
 
 ```powershell
 cargo test --locked

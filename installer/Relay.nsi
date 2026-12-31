@@ -1,6 +1,6 @@
 Unicode true
 RequestExecutionLevel user
-!include "MUI2.nsh"
+!include "WinMessages.nsh"
 !include "LogicLib.nsh"
 !include "x64.nsh"
 !include "nsDialogs.nsh"
@@ -8,11 +8,8 @@ RequestExecutionLevel user
 !define ARP "Software\Microsoft\Windows\CurrentVersion\Uninstall\RelayClip"
 !define RUN "Software\Microsoft\Windows\CurrentVersion\Run"
 !define DATA "$LOCALAPPDATA\RelayClip"
-!define BG "141619"
-!define FG "F3F4F3"
-!define ACC "FFD633"
 Name "Relay"
-Caption "Relay   /   ${VERSION}   •   Windows x64"
+Caption "Relay Setup"
 BrandingText "Relay   /   Windows x64"
 !ifndef NUMERIC_VERSION
  !define NUMERIC_VERSION "${VERSION}"
@@ -30,174 +27,34 @@ SetCompressor /SOLID lzma
 ManifestDPIAware true
 ShowInstDetails nevershow
 ShowUninstDetails nevershow
-!define MUI_ICON "..\assets\Relay.ico"
-!define MUI_UNICON "..\assets\Relay.ico"
-!define MUI_BGCOLOR "${BG}"
-!define MUI_TEXTCOLOR "${FG}"
-!define MUI_INSTFILESPAGE_COLORS "${ACC} ${BG}"
-!define MUI_LANGDLL_ALLLANGUAGES
-!define MUI_CUSTOMFUNCTION_GUIINIT Theme
-!define MUI_CUSTOMFUNCTION_UNGUIINIT un.Theme
-!define MUI_PAGE_CUSTOMFUNCTION_SHOW Progress
-Page custom Welcome
-Page custom Preferences SaveOptions
-!insertmacro MUI_PAGE_INSTFILES
-Page custom Finish Launch
-UninstPage custom un.Options un.Choose
-!insertmacro MUI_UNPAGE_INSTFILES
-!insertmacro MUI_LANGUAGE "English"
-!insertmacro MUI_LANGUAGE "Indonesian"
-!insertmacro MUI_RESERVEFILE_LANGDLL
+Icon "..\assets\Relay.ico"
+UninstallIcon "..\assets\Relay.ico"
+LoadLanguageFile "${NSISDIR}\Contrib\Language files\English.nlf"
+LoadLanguageFile "${NSISDIR}\Contrib\Language files\Indonesian.nlf"
 Var Old
 Var WinV
 Var Login
 Var DeskLink
 Var Auto
-Var A
-Var B
-Var C
-Var D
-Var Panel
 Var Stage
 Var Updating
 Var Hidden
 Var Purge
-Var NextBtn
-Var NormalFont
-Var HeroFont
-Var Logo
-Var Image
-!macro Loc name en id
- LangString ${name} ${LANG_ENGLISH} "${en}"
- LangString ${name} ${LANG_INDONESIAN} "${id}"
+Var Choice
+LangString stop ${LANG_ENGLISH} "Close Relay to continue? Unpinned history will be lost."
+LangString stop ${LANG_INDONESIAN} "Tutup Relay untuk melanjutkan? Riwayat tanpa pin akan hilang."
+LangString failed ${LANG_ENGLISH} "Setup could not replace files."
+LangString failed ${LANG_INDONESIAN} "Berkas gagal diganti."
+!macro Wizard mode
+ InitPluginsDir
+ SetOutPath "$PLUGINSDIR"
+ File "..\dist\Wizard.exe"
+ ClearErrors
+ ExecWait '"$PLUGINSDIR\Wizard.exe" "$EXEPATH" "$Old" "${VERSION}" "$Choice" "${mode}" "$INSTDIR\Relay.exe"' $0
+ IfErrors 0 +3
+ SetErrorLevel 1
+ Quit
 !macroend
-!insertmacro Loc intro "Keep text, images and files within reach." "Teks, gambar, dan berkas dalam satu panel."
-!insertmacro Loc intro2 "Install for this Windows account without administrator access." "Pasang untuk akun Windows ini tanpa akses administrator."
-!insertmacro Loc keep "Your favorites and preferences stay on this device." "Favorit dan pengaturan tetap tersimpan di perangkat ini."
-!insertmacro Loc options "Preferences" "Pengaturan"
-!insertmacro Loc shortcut "Open Relay with Win + V" "Buka Relay dengan Win + V"
-!insertmacro Loc login "Start at sign-in" "Jalankan saat masuk Windows"
-!insertmacro Loc desk "Create a desktop shortcut" "Buat pintasan desktop"
-!insertmacro Loc automatic "Update from GitHub when Relay restarts" "Perbarui dari GitHub saat Relay dibuka ulang"
-!insertmacro Loc done "Relay is ready" "Relay siap digunakan"
-!insertmacro Loc run "Launch Relay" "Buka Relay"
-!insertmacro Loc update "Update" "Perbarui"
-!insertmacro Loc install "Install" "Pasang"
-!insertmacro Loc remove "Remove Relay" "Hapus Relay"
-!insertmacro Loc clear "Also delete favorites, settings, backups and video cache" "Hapus juga favorit, pengaturan, cadangan, dan cache video"
-!insertmacro Loc stop "Close Relay to continue? Unpinned history will be lost." "Tutup Relay untuk melanjutkan? Riwayat tanpa pin akan hilang."
-!insertmacro Loc failed "Setup could not replace the files. Close Relay and try again." "Berkas gagal diganti. Tutup Relay lalu coba lagi."
-!insertmacro Loc backup "Backup shortcut by default: Ctrl + Alt + V" "Pintasan cadangan bawaan: Ctrl + Alt + V"
-!insertmacro Loc settings "F2   Settings      F3   Preview      F5   Diagnostics" "F2   Setelan      F3   Pratinjau      F5   Diagnostik"
-!macro DrawTheme prefix
-Function ${prefix}Theme
- SetCtlColors $HWNDPARENT ${FG} ${BG}
- CreateFont $NormalFont "Segoe UI Variable Text" 10 400
- CreateFont $HeroFont "Segoe UI Variable Display" 19 700
- GetDlgItem $NextBtn $HWNDPARENT 1
- !insertmacro Dark 1
- !insertmacro Dark 2
- !insertmacro Dark 3
- GetDlgItem $0 $HWNDPARENT 1028
- ShowWindow $0 0
- System::Call 'dwmapi::DwmSetWindowAttribute(p $HWNDPARENT,i 20,*i 1,i 4)'
-FunctionEnd
-!macroend
-!macro Dark id
- GetDlgItem $0 $HWNDPARENT ${id}
- SetCtlColors $0 ${FG} 292D32
- System::Call 'uxtheme::SetWindowTheme(p r0,w "DarkMode_Explorer",p 0)'
-!macroend
-!insertmacro DrawTheme ""
-!insertmacro DrawTheme "un."
-!macro PanelStart
- nsDialogs::Create 1018
- Pop $Panel
- SetCtlColors $Panel ${FG} ${BG}
- ${NSD_CreateLabel} 0 0 100% 2u ""
- Pop $0
- SetCtlColors $0 ${ACC} ${ACC}
-!macroend
-!macro Label pos y width h text fg font
- ${NSD_CreateLabel} ${pos} ${y} ${width} ${h} "${text}"
- Pop $0
- SetCtlColors $0 ${fg} ${BG}
- SendMessage $0 ${WM_SETFONT} ${font} 1
-!macroend
-!macro Box hwnd y label val
- ${NSD_CreateCheckbox} 8u ${y} 282u 16u "${label}"
- Pop ${hwnd}
- System::Call 'uxtheme::SetWindowTheme(p ${hwnd},w " ",w " ")'
- SetCtlColors ${hwnd} ${FG} ${BG}
- SendMessage ${hwnd} ${WM_SETFONT} $NormalFont 1
- ${NSD_SetState} ${hwnd} ${val}
-!macroend
-Function Welcome
- !insertmacro PanelStart
- ${NSD_CreateIcon} 8u 14u 30u 30u ""
- Pop $Logo
- ${NSD_SetIconFromInstaller} $Logo $Image
- !insertmacro Label 44u 12u 245u 27u "Relay" ${FG} $HeroFont
- !insertmacro Label 44u 41u 245u 17u "v${VERSION}   /   x64    $Old" ${ACC} $NormalFont
- !insertmacro Label 8u 65u 282u 18u "$(intro)" ${FG} $NormalFont
- !insertmacro Label 8u 86u 282u 28u "$(intro2)" B9C0C9 $NormalFont
- !insertmacro Label 8u 116u 282u 22u "$(keep)" B9C0C9 $NormalFont
- nsDialogs::Show
- ${NSD_FreeIcon} $Image
-FunctionEnd
-Function Preferences
- !insertmacro PanelStart
- !insertmacro Label 8u 7u 282u 27u "$(options)" ${FG} $HeroFont
- !insertmacro Box $A 38u "$(shortcut)" $WinV
- !insertmacro Box $B 60u "$(login)" $Login
- !insertmacro Box $C 82u "$(desk)" $DeskLink
- !insertmacro Box $D 104u "$(automatic)" $Auto
- !insertmacro Label 8u 125u 282u 15u "$(backup)" ${ACC} $NormalFont
- ${If} $Old == ""
-   SendMessage $NextBtn ${WM_SETTEXT} 0 "STR:$(install)"
- ${Else}
-   SendMessage $NextBtn ${WM_SETTEXT} 0 "STR:$(update)"
- ${EndIf}
- nsDialogs::Show
-FunctionEnd
-Function SaveOptions
- ${NSD_GetState} $A $WinV
- ${NSD_GetState} $B $Login
- ${NSD_GetState} $C $DeskLink
- ${NSD_GetState} $D $Auto
-FunctionEnd
-Function Progress
- FindWindow $0 "#32770" "" $HWNDPARENT
- GetDlgItem $1 $0 1004
- System::Call 'uxtheme::SetWindowTheme(p r1,w " ",w " ")'
- SendMessage $1 0x0409 0 0x0033D6FF
- SendMessage $1 0x2001 0 0x00322D29
-FunctionEnd
-Function Finish
- !insertmacro PanelStart
- !insertmacro Label 8u 9u 285u 28u "$(done)" ${FG} $HeroFont
- !insertmacro Label 8u 42u 285u 22u "$INSTDIR" ${ACC} $NormalFont
- !insertmacro Label 8u 68u 285u 18u "$(settings)" ${FG} $NormalFont
- !insertmacro Label 8u 90u 285u 18u "$(backup)" B9C0C9 $NormalFont
- !insertmacro Box $A 116u "$(run)" 1
- nsDialogs::Show
-FunctionEnd
-Function Launch
- ${NSD_GetState} $A $0
- ${If} $0 == 1
-   Exec '"$INSTDIR\Relay.exe"'
- ${EndIf}
-FunctionEnd
-Function un.Options
- !insertmacro PanelStart
- !insertmacro Label 8u 12u 280u 28u "$(remove)" ${FG} $HeroFont
- !insertmacro Label 8u 50u 280u 30u "$INSTDIR" ${ACC} $NormalFont
- !insertmacro Box $A 98u "$(clear)" 0
- nsDialogs::Show
-FunctionEnd
-Function un.Choose
- ${NSD_GetState} $A $Purge
-FunctionEnd
 !macro CheckRelay
  FindWindow $0 "RelayClip.Panel.v1"
  ${If} $0 != 0
@@ -219,6 +76,7 @@ Function .onInit
    Abort
  ${EndIf}
  ${GetParameters} $0
+ ${GetOptions} $0 "/RELAYUI=" $Choice
  ${GetOptions} $0 "/RELAYUPDATE=" $Updating
  ${GetOptions} $0 "/RELAYHIDDEN=" $Hidden
  ${If} $Updating == 1
@@ -250,13 +108,56 @@ Function .onInit
    ${EndIf}
  ${EndIf}
  ${IfNot} ${Silent}
-   !insertmacro MUI_LANGDLL_DISPLAY
+   IntOp $Choice $Login << 1
+   IntOp $Choice $Choice | $WinV
+   IntOp $1 $DeskLink << 2
+   IntOp $Choice $Choice | $1
+   IntOp $1 $Auto << 3
+   IntOp $Choice $Choice | $1
+   ReadRegStr $1 HKCU "${ARP}" "Language"
+   ${If} $1 == ${LANG_INDONESIAN}
+     IntOp $Choice $Choice | 16
+   ${ElseIf} $1 == ""
+   ${AndIf} $LANGUAGE == ${LANG_INDONESIAN}
+     IntOp $Choice $Choice | 16
+   ${EndIf}
+   !insertmacro Wizard 0
+   SetErrorLevel $0
+   Quit
+ ${EndIf}
+ ${If} $Choice >= 32
+   IntOp $WinV $Choice & 1
+   IntOp $Login $Choice >> 1
+   IntOp $Login $Login & 1
+   IntOp $DeskLink $Choice >> 2
+   IntOp $DeskLink $DeskLink & 1
+   IntOp $Auto $Choice >> 3
+   IntOp $Auto $Auto & 1
+   IntOp $1 $Choice & 16
+   StrCpy $LANGUAGE ${LANG_ENGLISH}
+   ${If} $1 != 0
+     StrCpy $LANGUAGE ${LANG_INDONESIAN}
+   ${EndIf}
  ${EndIf}
 FunctionEnd
 Function un.onInit
  ReadRegStr $LANGUAGE HKCU "${ARP}" "Language"
  ${If} $LANGUAGE == ""
    StrCpy $LANGUAGE 1033
+ ${EndIf}
+ ${IfNot} ${Silent}
+   StrCpy $Choice 0
+   ${If} $LANGUAGE == ${LANG_INDONESIAN}
+     StrCpy $Choice 16
+   ${EndIf}
+   !insertmacro Wizard 1
+   ${If} $0 == 41
+     StrCpy $Purge 1
+   ${ElseIf} $0 != 40
+     SetErrorLevel 2
+     Quit
+   ${EndIf}
+   SetSilent silent
  ${EndIf}
 FunctionEnd
 !macro Swap file
@@ -303,11 +204,20 @@ Section
  !insertmacro Swap LICENSE
  !insertmacro Swap THIRD-PARTY-NOTICES.txt
  !insertmacro Swap Uninstall.exe
- ${IfNot} ${Silent}
+ ${If} $Updating == 1
+ ${OrIf} $Choice >= 32
+   ClearErrors
+   ExecWait '"$INSTDIR\Relay.exe" --verify-install' $1
+   IfErrors failed
+   StrCmp $1 0 +2
+   Goto failed
+ ${EndIf}
+ ${If} $Choice >= 32
    StrCpy $0 "en"
    ${If} $LANGUAGE == ${LANG_INDONESIAN}
      StrCpy $0 "id"
    ${EndIf}
+   ClearErrors
    ExecWait '"$INSTDIR\Relay.exe" --configure --win=$WinV --login=$Login --auto=$Auto --lang=$0' $1
    IfErrors failed
    StrCmp $1 0 +2
@@ -325,6 +235,7 @@ Section
    ${EndIf}
  ${EndIf}
  CreateShortcut "$SMPROGRAMS\Relay.lnk" "$INSTDIR\Relay.exe"
+ WriteRegStr HKCU "${ARP}" "Publisher" "VFadhila97"
  WriteRegStr HKCU "${ARP}" "DisplayName" "Relay"
  WriteRegStr HKCU "${ARP}" "DisplayVersion" "${VERSION}"
  WriteRegStr HKCU "${ARP}" "DisplayIcon" "$INSTDIR\Relay.exe"
@@ -391,6 +302,7 @@ Section "Uninstall"
  Delete "${DATA}\upgrade.bin"
  Delete "${DATA}\upgrade.ready"
  Delete "${DATA}\upgrade.tmp"
+ Delete "${DATA}\upgrade.marker.tmp"
  Delete "${DATA}\updates.last"
  RMDir "${DATA}"
 SectionEnd

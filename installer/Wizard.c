@@ -1,0 +1,229 @@
+#define _UNICODE
+#define _WIN32_WINNT 0x0A00
+#include <windows.h>
+#include <windowsx.h>
+#include <shellapi.h>
+#include <dwmapi.h>
+#include <stdio.h>
+#include <wchar.h>
+
+// Setup-only window. NSIS still owns file staging, rollback and registration.
+enum { OPTIONS, BUSY, DONE, FAILED };
+static int stage, lang, flags, removeMode, dpi=96, focus=6, hover=-1, pressed=-1;
+static WCHAR **arg;
+static HICON logo;
+static HANDLE worker;
+static BOOL keyboard;
+#define T(en,id) (lang ? L##id : L##en)
+#define BG RGB(20,22,25)
+#define CARD RGB(32,35,40)
+#define LINE RGB(56,61,68)
+#define FG RGB(243,245,247)
+#define DIM RGB(175,185,197)
+#define YEL RGB(255,214,51)
+static int px(int n){return MulDiv(n,dpi,96);}
+static RECT rect(int x,int y,int w,int h){
+    RECT r={px(x),px(y),px(x+w),px(y+h)}; return r;
+}
+static void fill(HDC d,RECT r,COLORREF c){
+    SetDCBrushColor(d,c); FillRect(d,&r,(HBRUSH)GetStockObject(DC_BRUSH));
+}
+static void card(HDC d,RECT r,COLORREF c,int radius){
+    SelectObject(d,GetStockObject(DC_BRUSH)); SelectObject(d,GetStockObject(NULL_PEN));
+    SetDCBrushColor(d,c); RoundRect(d,r.left,r.top,r.right,r.bottom,px(radius),px(radius));
+}
+static void text(HDC d,RECT r,LPCWSTR s,int height,int weight,COLORREF c,int align){
+    HFONT f=CreateFontW(-px(height),0,0,0,weight,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
+    HGDIOBJ old=SelectObject(d,f);
+    SetTextColor(d,c); SetBkMode(d,TRANSPARENT);
+    DrawTextW(d,s,-1,&r,DT_NOPREFIX|DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|align);
+    SelectObject(d,old);DeleteObject(f);
+}
+static RECT area(int i){
+    if(i==4)return rect(422,24,110,30);
+    if(i==5)return rect(286,303,104,37);
+    if(i==6)return rect(400,303,132,37);
+    return rect(28,108+41*i,504,39);
+}
+static int visible(int i){
+    if(stage==BUSY)return 0;
+    if(i==6)return 1;
+    if(i==5)return stage!=DONE;
+    if(i==4)return stage==OPTIONS;
+    return i>=0 && i<4 && ((stage==OPTIONS && (!removeMode||i==0))||(stage==DONE&&i==0));
+}
+static int hit(LPARAM lp){
+    POINT p={GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};
+    for(int i=0;i<7;i++){RECT r=area(i);if(visible(i)&&PtInRect(&r,p))return i;}
+    return -1;
+}
+static void render(HWND w){
+    PAINTSTRUCT ps;HDC screen=BeginPaint(w,&ps);
+    RECT client; GetClientRect(w,&client);
+    HDC d=CreateCompatibleDC(screen);
+    HBITMAP bm=CreateCompatibleBitmap(screen,client.right,client.bottom);
+    HGDIOBJ old=SelectObject(d,bm);
+    fill(d,client,BG);
+    DrawIconEx(d,px(28),px(23),logo,px(42),px(42),0,NULL,DI_NORMAL);
+    LPCWSTR title=removeMode?T("Remove Relay","Hapus Relay"):
+        stage==DONE?T("Relay is ready","Relay siap digunakan"):
+        stage==BUSY?T("Installing Relay","Memasang Relay"):
+        stage==FAILED?T("Setup stopped","Pemasangan terhenti"):
+        *arg[2]?T("Update Relay","Perbarui Relay"):T("Install Relay","Pasang Relay");
+    text(d,rect(84,13,332,34),title,23,650,FG,0);
+    WCHAR v[240];
+    if(*arg[2]&&!removeMode&&stage==OPTIONS)
+        swprintf(v,240,L"v%.72ls  \x2192  v%.72ls     /     x64",arg[2],arg[3]);
+    else swprintf(v,240,L"v%.72ls     /     Windows x64",arg[3]);
+    text(d,rect(85,46,335,22),v,13,500,DIM,0);
+    fill(d,rect(28,84,504,1),LINE);
+    LPCWSTR labels[]={
+        T("Open Relay with Win + V","Buka Relay dengan Win + V"),
+        T("Start at sign-in","Jalankan saat masuk Windows"),
+        T("Create a desktop shortcut","Buat pintasan desktop"),
+        T("Update automatically from GitHub","Perbarui otomatis dari GitHub"),
+        T("English  /  ID","EN  /  Indonesia"),T("Cancel","Batal"),
+        *arg[2]?T("Update","Perbarui"):T("Install","Pasang")};
+    LPCWSTR foot=T("Current user only","Hanya untuk akun ini");
+    if(removeMode){
+        labels[0]=T("Delete favorites, backups, preferences and cached videos","Hapus favorit, cadangan, preferensi, dan cache video");
+        labels[6]=T("Remove","Hapus");
+        text(d,rect(28,165,504,32),T("Leave this off to keep your data.","Biarkan nonaktif untuk menyimpan data."),15,400,DIM,0);
+    }else if(stage==BUSY){
+        text(d,rect(28,136,500,34),T("Installing files and applying preferences...","Memasang berkas dan menerapkan pengaturan..."),16,500,FG,0);
+        fill(d,rect(28,196,504,4),LINE);
+        fill(d,rect(28,196,326,4),YEL);
+    }else if(stage==DONE){
+        labels[0]=T("Launch Relay","Buka Relay");
+        labels[6]=T("Finish","Selesai");
+        text(d,rect(28,167,500,30),T("F2   Settings       F3   Preview       F5   Diagnostics","F2   Pengaturan       F3   Pratinjau       F5   Diagnostik"),15,500,DIM,0);
+        fill(d,rect(28,234,504,4),YEL);
+        foot=T("Installation complete","Pemasangan selesai");
+    }else if(stage==FAILED){
+        labels[6]=T("Retry","Coba lagi");
+        text(d,rect(28,142,504,30),T("Close Relay and try again.","Tutup Relay dan coba lagi."),18,600,FG,0);
+        text(d,rect(28,178,504,30),T("Check available disk space and file permissions.","Periksa ruang penyimpanan dan izin berkas."),15,400,DIM,0);
+    }
+    for(int i=0;i<7;i++){
+        if(!visible(i))continue;
+        RECT r=area(i);BOOL hot=hover==i;
+        if(i<4){
+            int y=108+41*i;
+            card(d,r,hot?RGB(44,49,56):CARD,10);
+            text(d,rect(42,y,440,39),labels[i],14,500,FG,0);
+            BOOL on=(flags&(1<<i))!=0;
+            card(d,rect(482,y+10,36,20),on?YEL:RGB(95,103,114),20);
+            card(d,rect(485+(on?16:0),y+13,14,14),on?BG:FG,14);
+        }else{
+            COLORREF c=i==6?(hot?RGB(255,228,106):YEL):(hot?LINE:CARD);
+            card(d,r,pressed==i?DIM:c,11);
+            text(d,r,labels[i],i==4?13:15,600,i==6?BG:FG,DT_CENTER);
+        }
+        if(keyboard&&i==focus){InflateRect(&r,-px(3),-px(3));DrawFocusRect(d,&r);}
+    }
+    fill(d,rect(0,286,560,1),LINE);
+    text(d,rect(28,303,246,37),foot,13,400,DIM,0);
+    BitBlt(screen,0,0,client.right,client.bottom,d,0,0,SRCCOPY);
+    SelectObject(d,old);DeleteObject(bm);DeleteDC(d);EndPaint(w,&ps);
+}
+static void run(HWND w,int i){
+    if(!visible(i))return;
+    if(i<4)flags^=1<<i;
+    if(i==4)lang=!lang;
+    if(i==5){PostQuitMessage(stage==FAILED?1:2);return;}
+    if(i==6){
+        if(stage==DONE){
+            if(flags&1) {
+                WCHAR folder[1024];
+                lstrcpynW(folder,arg[6],1024);
+                WCHAR *last=wcsrchr(folder,L'\\');
+                if(last)*last=0;
+                if((INT_PTR)ShellExecuteW(w,L"open",arg[6],NULL,folder,SW_SHOWNORMAL)<=32){
+                    MessageBoxW(w,T("Open Relay from Start.","Buka Relay dari menu Start."),L"Relay",MB_ICONWARNING);
+                }
+            }
+            PostQuitMessage(0);return;
+        }
+        HWND panel=FindWindowW(L"RelayClip.Panel.v1",NULL);
+        if(panel){
+            if(MessageBoxW(w,T("Close Relay? Unpinned history will be lost.","Tutup Relay? Riwayat tanpa pin akan hilang."),L"Relay",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)!=IDYES)return;
+            DWORD_PTR result;
+            SendMessageTimeoutW(panel,WM_CLOSE,0,0,SMTO_ABORTIFHUNG,4000,&result);
+            for(int j=0;j<30&&IsWindow(panel);j++)Sleep(40);
+            if(IsWindow(panel))return;
+            Sleep(180);
+        }
+        if(removeMode){PostQuitMessage(40+(flags&1));return;}
+        WCHAR cmd[4096];
+        if(swprintf(cmd,4096,L"\"%ls\" /S /RELAYUI=%d",arg[1],32+flags+(lang?16:0))<0)return;
+        STARTUPINFOW si={0};si.cb=sizeof(si);PROCESS_INFORMATION pi={0};
+        if(CreateProcessW(arg[1],cmd,NULL,NULL,FALSE,0,NULL,NULL,&si,&pi)){
+            worker=pi.hProcess;CloseHandle(pi.hThread);stage=BUSY;
+            EnableMenuItem(GetSystemMenu(w,FALSE),SC_CLOSE,MF_BYCOMMAND|MF_GRAYED);
+        }else stage=FAILED;
+    }
+    InvalidateRect(w,NULL,FALSE);
+}
+static void resize(HWND w,int x,int y){
+    RECT r=rect(0,0,560,360);
+    AdjustWindowRectExForDpi(&r,WS_CAPTION|WS_SYSMENU,FALSE,0,dpi);
+    int width=r.right-r.left,height=r.bottom-r.top;
+    if(x==CW_USEDEFAULT){
+        RECT a;SystemParametersInfoW(SPI_GETWORKAREA,0,&a,0);
+        x=a.left+(a.right-a.left-width)/2;y=a.top+(a.bottom-a.top-height)/2;
+    }
+    SetWindowPos(w,NULL,x,y,width,height,SWP_NOZORDER|SWP_NOACTIVATE);
+}
+static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM k,LPARAM l){
+    switch(m){
+    case WM_PAINT:render(w);return 0;
+    case WM_ERASEBKGND:return 1;
+    case WM_DPICHANGED:{RECT *r=(RECT*)l;dpi=HIWORD(k);resize(w,r->left,r->top);break;}
+    case WM_MOUSEMOVE:{
+        TRACKMOUSEEVENT t={sizeof(t),TME_LEAVE,w,0};TrackMouseEvent(&t);
+        int h=hit(l);SetCursor(LoadCursorW(NULL,h>=0?IDC_HAND:IDC_ARROW));
+        if(hover==h)return 0;
+        hover=h;break;}
+    case WM_MOUSELEAVE:hover=-1;break;
+    case WM_LBUTTONDOWN:keyboard=FALSE;pressed=hit(l);SetCapture(w);break;
+    case WM_LBUTTONUP:{int h=pressed;pressed=-1;ReleaseCapture();if(h>=0&&h==hit(l))run(w,h);break;}
+    case WM_CAPTURECHANGED:pressed=-1;break;
+    case WM_KEYDOWN:
+        if(stage==BUSY)return 0;
+        keyboard=TRUE;
+        if(k==VK_TAB){do{focus=(focus+(GetKeyState(VK_SHIFT)<0?6:1))%7;}while(!visible(focus));}
+        if((k==VK_SPACE||k==VK_RETURN)&&!(l&(1L<<30)))run(w,focus);
+        if(k==VK_ESCAPE)SendMessageW(w,WM_CLOSE,0,0);
+        break;
+    case WM_CLOSE:if(stage!=BUSY)PostQuitMessage(stage==DONE?0:stage==FAILED?1:2);return 0;
+    default:return DefWindowProcW(w,m,k,l);
+    }
+    InvalidateRect(w,NULL,FALSE);return 0;
+}
+int WINAPI wWinMain(HINSTANCE inst,HINSTANCE prev,PWSTR command,int show){
+    (void)prev;(void)command;(void)show;
+    int n;arg=CommandLineToArgvW(GetCommandLineW(),&n);if(n!=7)return 1;
+    removeMode=_wtoi(arg[5]);int preset=_wtoi(arg[4]);lang=(preset&16)!=0;flags=removeMode?0:preset&15;
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    dpi=GetDpiForSystem();
+    logo=(HICON)LoadImageW(inst,MAKEINTRESOURCEW(101),IMAGE_ICON,px(42),px(42),LR_DEFAULTCOLOR);
+    WNDCLASSW wc={0};wc.hInstance=inst;wc.lpfnWndProc=proc;wc.lpszClassName=L"Relay.Setup.Window";wc.hCursor=LoadCursorW(NULL,IDC_ARROW);
+    if(!RegisterClassW(&wc)||!logo)return 1;
+    HWND w=CreateWindowExW(0,wc.lpszClassName,removeMode?L"Relay":L"Relay Setup",WS_CAPTION|WS_SYSMENU,0,0,0,0,NULL,NULL,inst,NULL);
+    if(!w)return 1;
+    BOOL dark=TRUE;DwmSetWindowAttribute(w,20,&dark,sizeof(dark));resize(w,CW_USEDEFAULT,0);ShowWindow(w,SW_SHOW);
+    MSG msg;
+    for(;;){
+        if(worker&&WaitForSingleObject(worker,0)==WAIT_OBJECT_0){
+            DWORD code=1;GetExitCodeProcess(worker,&code);CloseHandle(worker);worker=NULL;
+            stage=code?FAILED:DONE;if(!code)flags=1;
+            EnableMenuItem(GetSystemMenu(w,FALSE),SC_CLOSE,MF_BYCOMMAND|MF_ENABLED);
+            focus=6;hover=-1;InvalidateRect(w,NULL,FALSE);
+        }
+        while(PeekMessageW(&msg,NULL,0,0,PM_REMOVE)){
+            if(msg.message==WM_QUIT)return (int)msg.wParam;
+            TranslateMessage(&msg);DispatchMessageW(&msg);
+        }
+        MsgWaitForMultipleObjects(worker?1:0,&worker,FALSE,INFINITE,QS_ALLINPUT);
+    }
+}

@@ -10,6 +10,8 @@ Installed copies check GitHub daily by default. Disable this under F2 → About 
 
 For portable use, extract the ZIP to a permanent folder. Disable startup before moving the portable executable, then re-enable it from its new location.
 
+The setup window combines Win + V, sign-in, desktop shortcut and automatic update preferences. Click the language button to switch languages. Use Tab, Shift+Tab and Space for keyboard navigation. During an upgrade, the left version is installed and the right version is the destination. Setup stages replacement files and restores the previous files if the package verification step fails. This recovery covers installation failures only.
+
 ## Panel size and language
 
 **F2 → Display → Panel size** cycles through Compact (347 × 450), Medium (381 × 495) and Large (416 × 540) at 100% scaling. The panel follows monitor DPI. Choose **F2 → General → Language** to switch between English (default) and Indonesian without restarting.
@@ -17,6 +19,13 @@ For portable use, extract the ZIP to a permanent folder. Disable startup before 
 ## Files and videos
 
 Relay retains up to 256 paths per copy for local files and folders. Video extensions include MP4, MKV, MOV, AVI, WebM, M4V, WMV, MPEG, MPG, 3GP and TS. Keep the originals in place. Apps that offer a supported virtual video can supply the first matching stream. Relay stores temporary videos as unencrypted files under `%LOCALAPPDATA%\RelayClip\VideoCache` with a shared 100 MiB limit. Cleanup removes expired files older than 24 hours on a subsequent sweep. Temporary videos cannot be pinned. A URL stays a link. Relay cannot recover video bytes from an app that supplies only a thumbnail or link.
+
+## Search, select and drag
+
+- Combine filters such as `#video @explorer`. Type `~clpm` for a case-insensitive, ordered match of “Clipboard Manager”. Use the right-click menu to filter by the source program. Relay keeps the program name in memory for the session when available. Pins do not persist it.
+- Ctrl+click or Ctrl+Space selects an unpinned row. Press Delete to remove the selection or Esc to deselect. Ctrl+Z restores the last unpinned row or selection for up to 10 seconds. Undo ends on a new capture, hiding the panel, privacy mode or entering settings. Clear history and pinned deletions are permanent.
+- Drag a row into an application that accepts the corresponding Windows format. Dragging requests a copy. Drop files from Explorer onto Relay to add paths while capture is enabled.
+- Press F3 for a larger shell thumbnail when available. With previews enabled, Space opens the selected local video in its default player. Relay does not play media in the background or open web links automatically.
 
 ## Panel navigation
 
@@ -33,7 +42,7 @@ Relay retains up to 256 paths per copy for local files and folders. Video extens
 - **F4** hides the panel contents and pauses capture until you press F4 again or exit Relay. The previous pause preference still applies. Windows history remains independent.
 - Combine keywords with **#image**, **#text**, **#link** and **#pin**. Tab opens Favorites.
 - **F2 → About → Updates** checks immediately. In manual mode, Open takes you to the latest release.
-- Panel motion respects Windows animation settings. The entrance lasts 140 ms. Choose F2 → Display → Reduce motion to skip entrance and hover effects.
+- Panel motion respects Windows animation settings. The entrance lasts 140 ms. Esc and the close button fade the panel out in 120 ms. Paste hides it immediately. Choose F2 → Display → Reduce motion to skip entrance and hover effects.
 
 
 Pause stops Relay from recording new items until you choose Resume. The Favorites tab shows only pinned items. Choose Pin or Unpin to change an item's status. The × on a row deletes the item. The × in the header hides the panel. Open Settings with F2.
@@ -50,9 +59,9 @@ Test manually at Windows scaling levels of 100%, 125%, and 150%. Move the pointe
 
 Relay does not change Windows history settings, shortcut registry entries, or the Explorer process. Windows Clipboard History may still record copies separately. The Windows Clipboard row in Privacy opens the Windows settings page. Do not enable another Win + V mapping at the same time.
 
-Relay first asks Windows for exclusive registration of Win + V. Windows reserves Win shortcuts and may refuse. In that case Relay uses its keyboard hook. The two input paths are mutually exclusive. F5 shows the configured route (Hotkey, Hook or Off), working set and a one-second CPU sample. This reports registration state, not proof that another window will pass keystrokes. F6 reconnects on demand. Relay also reconnects once after resume.
+Relay first asks Windows for exclusive registration of Win + V. Windows reserves Win shortcuts and may refuse. In that case Relay uses its keyboard hook. The two input paths are mutually exclusive. F5 shows the configured route (Hotkey, Hook or Off), working set and a one-second CPU sample. This reports registration state, not proof that another window will pass keystrokes. The time in milliseconds beside the shortcut route measures handling the open message through the first paint request. It excludes input queue time, display latency and the rest of the animation. F6 reconnects on demand. Relay also reconnects once after resume.
 
-Relay runs as the current user. Task Manager, Argus or other elevated windows may still receive the Windows shortcut. Use your configured backup (Ctrl + Alt + V by default) to open Relay. If automatic paste is blocked, use Ctrl + C in Relay and Ctrl + V in the target window. Relay does not request UIAccess or change UAC.
+In hook mode, Relay retries registration when focus enters or leaves a recognized Task Manager or Argus process. This uses foreground events. Relay runs as the current user. Task Manager, Argus or other elevated windows may still receive the Windows shortcut. Use your configured backup (Ctrl + Alt + V by default) to open Relay. If automatic paste is blocked, use Ctrl + C in Relay and Ctrl + V in the target window. Relay does not request UIAccess or change UAC.
 
 In hook mode a dedicated thread waits for Windows messages without polling. The WH_KEYBOARD_LL hook processes only physical transitions of the V key. It does not record typing. The code ignores synthetic input, skips combinations with Ctrl, Shift, or Alt, and holds repeated input until V is released. Like VaultClip, Relay sends a pair of virtual 0xE8 key events to avoid opening Start. After a message successfully enters Relay's queue, the V key is not passed to Windows, even if sending 0xE8 fails. If the message cannot enter the queue, the shortcut is passed to Windows. Apps with higher privileges or other mapping tools may affect the result.
 
@@ -109,7 +118,7 @@ The local executable is written to target\release\relay-clip.exe. The Windows wo
 
 Test manually with Notepad, Paint and File Explorer. Copy an MP4, search #video and paste into a different folder. Check Unicode text and image pasting, search, Pause, and cleanup. Pin one item, quit Relay, and open it again. Only pinned items should remain.
 
-In the portable ZIP or source repository, run the following script from PowerShell while the panel is hidden, then repeat it while copying images. CPU use is normalized against the number of logical processors. The RAM peak comes from samples taken once per second.
+In the portable ZIP or source repository, run the following script from PowerShell while the panel is hidden, then repeat it while copying images. CPU use is normalized against the number of logical processors. The RAM peak comes from samples taken once per second. Compare private working set with the same metric in Task Manager. Total working set includes shared pages and private commit includes nonresident pages. Take a fresh baseline after startup activity settles, then repeat with the same clipboard history and scaling.
 
 ~~~powershell
 .\Measure-Relay.ps1 -Seconds 30

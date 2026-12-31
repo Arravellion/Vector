@@ -56,6 +56,7 @@ fn bitmap_clip(b: &[u8], cap: usize, previous: Option<&Clip>) -> Option<Clip> {
         pin: false,
         created: now(),
         private: false,
+        source: None,
     })
 }
 fn png_reader(b: &[u8], cap: usize) -> Option<png::Reader<std::io::Cursor<&[u8]>>> {
@@ -113,6 +114,7 @@ fn png_clip(mut bytes: Vec<u8>, cap: usize) -> Option<Clip> {
         label: format!("{w} × {h} px").into(),
         created: now(),
         private: false,
+        source: None,
         pin: false,
     })
 }

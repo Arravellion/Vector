@@ -71,6 +71,7 @@ pub(super) unsafe fn apply(hwnd: HWND, enabled: bool) -> bool {
         if UnhookWindowsHookEx(hook) == 0 && GetLastError() != ERROR_INVALID_HOOK_HANDLE {
             return false;
         }
+        monitor(hwnd, false);
         WORKER.set(None);
         PostThreadMessageW(tid, WM_QUIT, 0, 0);
         return true;
@@ -113,6 +114,7 @@ pub(super) unsafe fn apply(hwnd: HWND, enabled: bool) -> bool {
         return false;
     };
     WORKER.set(Some((hook as HHOOK, id)));
+    monitor(hwnd, true);
     true
 }
 
@@ -130,4 +132,79 @@ pub(super) fn mode() -> &'static str {
 }
 pub(super) unsafe fn recover(w: HWND) -> bool {
     apply(w, false) && apply(w, true)
+}
+
+// No polling. Only monitor foreground transitions when registration fell back
+// to the hook. Retry once per transition into or out of a task manager.
+use windows_sys::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
+thread_local! {
+    static WATCH:Cell<HWINEVENTHOOK>=const{Cell::new(nil())};
+    static WINDOW:Cell<HWND>=const{Cell::new(nil())};
+    static MANAGER:Cell<bool>=const{Cell::new(false)};
+}
+pub(super) const ROUTE_CHANGED: u32 = WM_APP + 20;
+unsafe extern "system" fn foreground(
+    _: HWINEVENTHOOK,
+    _: u32,
+    hw: HWND,
+    _: i32,
+    _: i32,
+    _: u32,
+    _: u32,
+) {
+    if hw.is_null() || WINDOW.get().is_null() {
+        return;
+    }
+    let mut pid = 0;
+    GetWindowThreadProcessId(hw, &mut pid);
+    let mut name = [0u16; 512];
+    let mut count = name.len() as u32;
+    let proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+    let manager = if !proc.is_null() {
+        let ok = QueryFullProcessImageNameW(proc, 0, name.as_mut_ptr(), &mut count);
+        CloseHandle(proc);
+        let exe = name[..count.min(512) as usize]
+            .rsplit(|&c| c == 92)
+            .next()
+            .unwrap_or_default();
+        ok != 0
+            && ["taskmgr.exe", "argus.exe", "argus-taskmanager.exe"]
+                .iter()
+                .any(|v| {
+                    exe.len() == v.len()
+                        && exe
+                            .iter()
+                            .zip(v.bytes())
+                            .all(|(&c, b)| c < 128 && (c as u8).eq_ignore_ascii_case(&b))
+                })
+    } else {
+        let len = GetClassNameW(hw, name.as_mut_ptr(), 512);
+        name[..len.max(0) as usize]
+            .iter()
+            .copied()
+            .eq("TaskManagerWindow".encode_utf16())
+    };
+    if MANAGER.replace(manager) != manager {
+        PostMessageW(WINDOW.get(), ROUTE_CHANGED, 0, 0);
+    }
+}
+unsafe fn monitor(w: HWND, enable: bool) {
+    if !enable {
+        WINDOW.set(nil());
+        let h = WATCH.replace(nil());
+        if !h.is_null() {
+            UnhookWinEvent(h);
+        }
+    } else if WATCH.get().is_null() {
+        WINDOW.set(w);
+        WATCH.set(SetWinEventHook(
+            EVENT_SYSTEM_FOREGROUND,
+            EVENT_SYSTEM_FOREGROUND,
+            nil(),
+            Some(foreground),
+            0,
+            0,
+            WINEVENT_SKIPOWNPROCESS,
+        ));
+    }
 }

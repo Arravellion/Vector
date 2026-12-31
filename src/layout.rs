@@ -200,7 +200,11 @@ fn rows(a: &App, i: usize) -> (&'static str, &'static str, String) {
         25 => (
             tr("Win + V route", "Jalur Win + V"),
             tr("F6  Reconnect", "F6  Sambungkan ulang"),
-            shortcut::mode().into(),
+            if let Some(ms) = a.open_ms {
+                format!("{}  /  {} ms", shortcut::mode(), ms)
+            } else {
+                shortcut::mode().into()
+            },
         ),
         26 => (
             tr("Clipboard data", "Data clipboard"),
@@ -336,12 +340,38 @@ fn layout(g: &Canvas, a: &App) {
             let c = &a.h.0[i];
             g.rect(0, 0, WIDTH, 52, INK);
             g.text(20, 14, 370, 18, YELLOW, tr("Quick preview", "Pratinjau"));
-            g.preview(c);
+            let mut video = false;
+            if let Some(paths) = c.paths() {
+                video = playable(&paths[0]) && a.p.v[22] == 0;
+                if let Some(t) = a
+                    .file_info(c)
+                    .and_then(|d| d.thumb.as_ref())
+                    .filter(|_| video)
+                {
+                    g.preview(t);
+                    g.rect(0, 452, WIDTH, 45, BG);
+                    g.text(18, 461, 380, 15, WHITE, &c.label);
+                } else {
+                    for (n, path) in paths.iter().take(13).enumerate() {
+                        g.text(18, 78 + 29 * n as i32, 380, 15, WHITE, path);
+                    }
+                }
+            } else {
+                g.preview(c);
+            }
+
             g.center(
                 Area(0, 498, WIDTH, 40),
                 14,
                 SUB,
-                tr("Esc  Back", "Esc  Kembali"),
+                if video {
+                    tr(
+                        "Space  Play in default player    Esc  Back",
+                        "Spasi  Putar video    Esc  Kembali",
+                    )
+                } else {
+                    tr("Esc  Back", "Esc  Kembali")
+                },
             );
             return;
         }
@@ -554,7 +584,9 @@ fn layout(g: &Canvas, a: &App) {
             button(
                 Hit::Clear,
                 13,
-                if a.confirm {
+                if !a.selection.keys.is_empty() {
+                    tr("Delete selected", "Hapus pilihan")
+                } else if a.confirm {
                     tr("Confirm clear?", "Yakin hapus?")
                 } else {
                     tr("Clear history", "Hapus riwayat")
@@ -601,6 +633,7 @@ fn layout(g: &Canvas, a: &App) {
                     continue;
                 }
                 let c = &a.h.0[i];
+                let selected = a.selection.selected(c);
                 let on = a.pos == a.top + row;
                 let hover = hot.row() == Some(row);
                 if hover || on {
@@ -612,6 +645,10 @@ fn layout(g: &Canvas, a: &App) {
                         0x1e2126
                     };
                     g.rounded(Area(14, y + 1, 388, 57), 6, shade);
+                }
+                if selected {
+                    g.rounded(Area(14, y + 1, 388, 57), 6, 0x373325);
+                    g.rect(14, y + 5, 3, 48, YELLOW);
                 }
                 if on {
                     g.rect(14, y + 14, 3, 32, YELLOW);
@@ -628,6 +665,9 @@ fn layout(g: &Canvas, a: &App) {
                     .filter(|_| a.p.v[22] == 0)
                 {
                     g.thumb(thumb, y);
+                    81
+                } else if c.format == FILES && c.video() && details.is_none() && a.p.v[22] == 0 {
+                    g.rounded(Area(22, y + 11, 46, 38), 4, EDGE);
                     81
                 } else if let Some(rgb) = swatch {
                     g.rounded(Area(24, y + 18, 24, 24), 5, SUB);
@@ -673,11 +713,17 @@ fn layout(g: &Canvas, a: &App) {
                     tr("TEXT", "TEKS")
                 };
                 let age = elapsed_label(now().saturating_sub(c.created));
-                let info = if let Some(d) = details {
+                let mut info = if let Some(d) = details {
                     format!("{kind}  ·  {}  ·  {age}", d.detail)
                 } else {
                     format!("{kind}  ·  {age}")
                 };
+                if !hide {
+                    if let Some(source) = &c.source {
+                        info.push_str("  ·  ");
+                        info.push_str(source);
+                    }
+                }
                 g.text(
                     x,
                     y + 7,
@@ -742,6 +788,7 @@ fn layout(g: &Canvas, a: &App) {
             Hit::Close => "Esc",
             Hit::Pause => tr("Pause / resume", "Jeda / lanjut"),
             Hit::Settings => "F2",
+            Hit::Clear if !a.selection.keys.is_empty() => tr("Delete selected", "Hapus pilihan"),
             Hit::Clear => tr("Clear unpinned", "Hapus tanpa pin"),
             Hit::Pinned | Hit::History => "Tab",
             Hit::ResetQuery => "Ctrl+L",
@@ -763,10 +810,25 @@ fn layout(g: &Canvas, a: &App) {
         return;
     }
     g.rect(0, 498, WIDTH, HEIGHT - 498, INK);
+    let selected;
     let info = if a.job.is_some() {
         tr("Saving…", "Menyimpan…")
+    } else if !a.selection.keys.is_empty() {
+        selected = format!(
+            "{}   {}   ·   Del   /   Esc",
+            a.selection.keys.len(),
+            tr("selected", "dipilih")
+        );
+        &selected
+    } else if !a.selection.undo.is_empty() {
+        tr("Removed    Ctrl+Z  Undo", "Dihapus    Ctrl+Z  Batalkan")
     } else if !a.status.is_empty() {
         a.status
+    } else if a.ready && !a.settings_open {
+        tr(
+            "Update ready   F2  About   /   Restart Relay",
+            "Update siap   F2  Tentang   /   Buka ulang",
+        )
     } else {
         match hot {
             Hit::Close => tr("Esc  Hide panel", "Esc  Sembunyikan panel"),
