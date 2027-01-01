@@ -15,12 +15,12 @@ impl App {
         }
         let Area(x, y, dx, dy) = if h == Hit::ResetQuery { Hit::Search } else { h }.area(self.page);
         let rect = if let Some(j) = h.row() {
-            let t = 136 + 60 * j as i32;
+            let t = 136 + ROW_H * j as i32;
             RECT {
                 left: 14,
                 top: t,
                 right: 402,
-                bottom: t + 59,
+                bottom: t + ROW_H - 1,
             }
         } else {
             RECT {
@@ -44,7 +44,7 @@ impl App {
             let dpi = client_scale(w);
             let r = RECT {
                 left: 0,
-                top: px(498, dpi),
+                top: px(FOOT, dpi),
                 right: px(WIDTH, dpi),
                 bottom: px(HEIGHT, dpi),
             };
@@ -61,7 +61,7 @@ impl App {
             } else {
                 None
             };
-            if self.hint || self.pointer.hot.row().is_some() != h.row().is_some() {
+            if self.hint {
                 InvalidateRect(w, nil(), 0);
             }
             self.hint = false;
@@ -142,7 +142,7 @@ impl App {
         } else {
             h
         };
-        if self.pointer.hot != hot || !hot.clickable() {
+        if self.pointer.hot != hot {
             SetCursor(LoadCursorW(
                 nil(),
                 if hot == Hit::Search {

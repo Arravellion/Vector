@@ -7,7 +7,7 @@
 
 # VECTOR
 
-**v1.2.0** · New profiles open centered. Drag the header to move the panel. Filter clips by application, or right-click a clip and choose **Pin to named collection**. Find your collection with **+project**.
+**v1.3.0** · The panel opens centered on new profiles and follows display scaling. Filter by type, date, collection or source without leaving the panel. Right-click Pause to set a timer or Clear history to choose what to remove. Drag the header to move the panel. Filter clips by application, or right-click a clip and choose **Pin to named collection**. Find your collection with **+project**.
 
 Right-click a clip to pin it to Work, Personal or Ideas. Search with **#work #today**, **#yesterday** or **on:2027-01-01**. Text actions copy a trimmed, uppercase or lowercase version without changing the original.
 
@@ -18,6 +18,9 @@ Right-click a clip to pin it to Work, Personal or Ideas. Search with **#work #to
 **Win + V** opens your clipboard history on Windows 10 and 11 x64. Type to search, select a match and press **Enter** to paste it into the previous app.
 
 [Download for Windows](https://github.com/VFadhila97/Vector/releases/latest) · [User guide](docs/GUIDE.md) · [Changelog](CHANGELOG.md)
+
+- **General → Fuzzy search** enables ordered matching. **Privacy → Pin lock** protects favorites from deletion.
+- Right-click a web address and choose **Copy clean URL** to remove common tracking parameters. The original clip stays unchanged.
 
 ## 01 // Install
 
@@ -70,7 +73,7 @@ Try `@explorer #video` for Explorer videos or `~clpm` to find “Clipboard Manag
 | --- | --- |
 | **Ctrl + Alt + V** | Default backup shortcut for elevated windows or shortcut conflicts |
 | **↑ / ↓** · **Enter** | Select an item and paste it |
-| **Ctrl + 1–6** | Use a visible row, counting from the top of the panel |
+| **Alt + 1–5** · **Ctrl + 1–5** | Use a visible row, counting from the top of the panel |
 | **Ctrl + C** | Copy the selected item without pasting |
 | **F3** · **F4** | Preview a clip or toggle privacy mode |
 | **Ctrl + P** · **Tab** | Toggle a pin or switch between history and pinned items |
@@ -87,7 +90,7 @@ Try `@explorer #video` for Explorer videos or `~clpm` to find “Clipboard Manag
 
 **Win + V** is enabled on fresh profiles. For existing profiles, select the Win + V option in Setup or enable **F2 → General → Replace Win + V**. Turn it off or quit VECTOR to restore the Windows shortcut. If Windows handles the shortcut in an elevated app, use **Ctrl + Alt + V** and press **F5** to check the input route. Automatic paste into elevated windows may also be blocked.
 
-Drag a clip to a compatible window to copy it. Drop files onto the open panel to add their paths. Drag the header to save a position. **F2 → Display → Panel size** cycles through Compact (default), Medium and Large. **F2 → General → Language** switches between English and Bahasa Indonesia immediately.
+Drag a clip to a compatible window to copy it. Drop files onto the open panel to add their paths. Drag the header to save a position. The panel uses one size, approximately 360 × 400 at 100% scaling, with five visible rows. **F2 → General → Language** switches between English and Bahasa Indonesia immediately.
 
 ## 04 // Local storage
 

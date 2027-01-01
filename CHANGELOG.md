@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.0
+
+- Use a single DPI-aware panel with five visible rows, a centered empty state and a compact settings view.
+- Keep Filter inside the panel, separate the drag cursor from clickable controls and reuse rendered switches and keycaps.
+- Add Alt+1–5, optional fuzzy search, search highlights, pin protection, timed pauses, filtered clearing and clean URL copying.
+- Reconnect clipboard notifications and shortcuts after unlock or an Explorer restart.
+- Refine setup visuals, summarize the upgrade and recover more reliably from a failed update.
+
 ## 1.2.0
 
 - Restore native Windows dragging, reuse the panel image during movement and center new profiles.

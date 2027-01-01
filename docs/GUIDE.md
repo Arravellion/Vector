@@ -14,7 +14,7 @@ The setup window combines Win + V, sign-in, desktop shortcut and automatic updat
 
 ## Panel size and language
 
-**F2 → Display → Panel size** cycles through Compact (347 × 450), Medium (381 × 495) and Large (416 × 540) at 100% scaling. The panel follows monitor DPI. Choose **F2 → General → Language** to switch between English (default) and Indonesian without restarting.
+The panel uses one layout, about 360 × 400 at 100% scaling. Previous size choices are ignored. Five rows fit above the footer. The panel follows monitor DPI. Choose **F2 → General → Language** to switch between English (default) and Indonesian without restarting.
 
 ## Files and videos
 
@@ -69,7 +69,7 @@ Test with Notepad, Task Manager, Argus, then Notepad again. Switch directly betw
 
 ## Position and settings
 
-New profiles open centered on the active monitor. Upgrading keeps the saved position mode. Choose F2 → Display → Panel position → Centered to change it. Drag the VECTOR header to reposition the panel. After releasing, the panel saves its position and uses Terakhir (Last position) mode. Press F2 or click Settings, then Tampilan (Display), to choose Dekat kursor (Near cursor) or Tengah layar (Center screen). Reset position places the panel in the center of the active monitor. If a monitor is disconnected, the position is limited to the available work area. The panel follows the selected size and monitor DPI.
+New profiles open centered on the active monitor. Upgrading keeps the saved position mode. Choose F2 → Display → Panel position → Centered to change it. Drag the VECTOR header to reposition the panel. After releasing, the panel saves its position and uses Terakhir (Last position) mode. Press F2 or click Settings, then Tampilan (Display), to choose Dekat kursor (Near cursor) or Tengah layar (Center screen). Reset position places the panel in the center of the active monitor. If a monitor is disconnected, the position is limited to the available work area. The panel follows monitor DPI.
 
 Click a row to change an option. Tab or the left and right arrow keys move between categories. ↑ and ↓ select a row, Enter changes an option, and Esc goes back. Settings are saved immediately to %LOCALAPPDATA%\RelayClip\settings.dat.
 
@@ -89,13 +89,23 @@ Click a row to change an option. Tab or the left and right arrow keys move betwe
 
 | Key | Action |
 |---|---|
-| Ctrl+1 through Ctrl+6 | Use the corresponding visible row in the current list. Auto-paste off means copy only. |
+| Alt+1 through Alt+5 or Ctrl+1 through Ctrl+5 | Use the corresponding visible row in the current list. Auto-paste off means copy only. |
 | Ctrl+C | Copy an item without pasting it |
 | Ctrl+P | Pin or unpin an item |
 | Tab | Switch between history and pins |
 | Ctrl+L | Clear the search |
 | Delete or × on a row | Delete an item directly, including pinned items |
 | Clear history, then confirm | Delete all regular items, including items outside the search results |
+
+## Filter and controls
+
+- Click Filter, select a category on the left and choose a value on the right. The current filter has a check mark. Use arrow keys and Enter or scroll through longer lists. Esc or a click outside dismisses the menu. All clears filters and search text.
+- F2 → General → Fuzzy search matches letters in order. The orange highlight marks the first contiguous search term visible on a row.
+- Right-click Pause for 5, 15 or 30 minutes. A temporary pause ends on restart. Right-click Clear history to remove unpinned items by type or age. Confirm the same choice again. This affects the full history.
+- F2 → Privacy → Pin lock prevents deleting pinned clips and replacing them through a restore. Unpin first to delete one.
+- F2 → Display → Reset defaults restores layout, search, sound, auto-paste and history limits. It keeps startup, language, keyboard bindings, privacy choices and update preferences.
+- Copy clean URL removes common tracking fields such as utm_source and fbclid only when requested. Confirm that the resulting URL works before sharing.
+- Normal copies of identical data move the existing clip to the top and keep its collection. The panel briefly confirms new copies while visible.
 
 ## Collections and quick actions
 

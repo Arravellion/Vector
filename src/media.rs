@@ -401,7 +401,7 @@ impl App {
                 1
             }
         };
-        let Some(&i) = self.list().iter().skip(self.top).take(6).find(|&&i| {
+        let Some(&i) = self.list().iter().skip(self.top).take(ROWS).find(|&&i| {
             let c = &self.h.0[i];
             (!self.preview || current == Some(i))
                 && c.format == FILES

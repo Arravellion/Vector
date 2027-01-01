@@ -32,15 +32,23 @@ fn rows(a: &App, i: usize) -> (&'static str, &'static str, String) {
             }
             .into(),
         ),
-        32 => (
-            tr("Panel size", "Ukuran panel"),
-            tr("Click to change size", "Klik untuk ganti ukuran"),
-            [
-                tr("Compact", "Ringkas"),
-                tr("Medium", "Sedang"),
-                tr("Large", "Besar"),
-            ][a.p.panel_size]
-                .into(),
+        37 => (
+            tr("Fuzzy search", "Pencarian samar"),
+            tr("Match letters in order", "Cocokkan huruf berurutan"),
+            on(a.p.fuzzy),
+        ),
+        38 => (
+            tr("Pin lock", "Kunci pin"),
+            tr("Unpin before deleting", "Lepas pin sebelum menghapus"),
+            on(a.p.pin_lock),
+        ),
+        39 => (
+            tr("Reset defaults", "Reset pengaturan"),
+            tr(
+                "Keep privacy and startup",
+                "Pertahankan privasi dan startup",
+            ),
+            tr("Reset", "Reset").into(),
         ),
         0 => (
             tr("Global shortcut", "Shortcut global"),
@@ -414,6 +422,16 @@ fn wordmark(g: &Canvas) {
     }
 }
 fn layout(g: &Canvas, a: &App) {
+    panel(g, a);
+    if let Some(f) = a
+        .fly
+        .as_ref()
+        .filter(|_| !a.privacy && !a.settings_open && !a.preview)
+    {
+        f.paint(g, a)
+    }
+}
+fn panel(g: &Canvas, a: &App) {
     let tr = |en, id| a.p.tr(en, id);
     let hot = a.pointer.hot;
     let hover_t = a
@@ -503,9 +521,9 @@ fn layout(g: &Canvas, a: &App) {
             ACCENT,
             tr("Edit before paste", "Edit sebelum tempel"),
         );
-        g.rounded(Area(15, 66, 386, 418), 6, ACTIVE);
+        g.rounded(Area(15, 66, 386, 336), 6, ACTIVE);
         g.center(
-            Area(0, 493, 416, 32),
+            Area(0, 413, 416, 32),
             15,
             WHITE,
             tr(
@@ -529,10 +547,10 @@ fn layout(g: &Canvas, a: &App) {
                     .filter(|_| video)
                 {
                     g.preview(t);
-                    g.rect(0, 452, WIDTH, 45, BG);
-                    g.text(18, 461, 380, 15, WHITE, &c.label);
+                    g.rect(0, 375, WIDTH, 45, BG);
+                    g.text(18, 384, 380, 15, WHITE, &c.label);
                 } else {
-                    for (n, path) in paths.iter().take(13).enumerate() {
+                    for (n, path) in paths.iter().take(10).enumerate() {
                         g.text(18, 78 + 29 * n as i32, 380, 15, WHITE, path);
                     }
                 }
@@ -541,7 +559,7 @@ fn layout(g: &Canvas, a: &App) {
             }
 
             g.center(
-                Area(0, 498, WIDTH, 40),
+                Area(0, FOOT, WIDTH, 40),
                 14,
                 SUB,
                 if video {
@@ -560,8 +578,9 @@ fn layout(g: &Canvas, a: &App) {
         g.rect(0, 0, WIDTH, 52, INK);
         wordmark(g);
         if !a.settings_open {
+            g.rect(176, 17, 1, 18, EDGE);
             g.center(
-                Area(172, 9, 82, 34),
+                Area(181, 9, 76, 34),
                 12,
                 SUB,
                 &format!("{:02} / {:02}", a.h.0.len(), a.p.count()),
@@ -583,7 +602,7 @@ fn layout(g: &Canvas, a: &App) {
         }
         button(Hit::Close, 17, "", SUB);
     }
-    if !g.visible(52, 488) {
+    if !g.visible(52, HEIGHT - 52) {
         return;
     }
     if a.settings_open {
@@ -635,7 +654,7 @@ fn layout(g: &Canvas, a: &App) {
                 continue;
             }
             let mid = y + (height - 60) / 2;
-            let (title, desc, val) = rows(a, i);
+            let (title, _, val) = rows(a, i);
             let on = a.pointer.keyboard && j == a.cursor;
             let hovered = hot == Hit::Setting(j);
             let passive = (24..28).contains(&i);
@@ -656,8 +675,8 @@ fn layout(g: &Canvas, a: &App) {
             if on && !passive {
                 g.rect(14, y, 3, height - 1, ACCENT)
             }
-            g.text(22, mid + 8, 218, 15, WHITE, title);
-            g.text(22, mid + 29, 218, 13, SUB, desc);
+            g.text(22, mid + 19, 218, 15, WHITE, title);
+
             let warning = matches!(i, 11 | 17 | 29) || a.ask == Some(i);
             let value = if a.ask == Some(i) {
                 tr("Confirm", "Konfirmasi")
@@ -725,22 +744,28 @@ fn layout(g: &Canvas, a: &App) {
         g.center(Area(20, 62, 26, 36), 17, SUB, "");
         if !focus {
             if a.query.is_empty() {
-                g.text(47, 69, 261, 15, SUB, tr("Search history", "Cari riwayat"));
+                g.text(49, 69, 260, 15, SUB, tr("Search history", "Cari riwayat"));
             } else {
-                g.text(47, 69, 306, 15, WHITE, &String::from_utf16_lossy(&a.query));
+                g.text(49, 69, 304, 15, WHITE, &String::from_utf16_lossy(&a.query));
             }
         }
         if !a.query.is_empty() {
             button(Hit::ResetQuery, 18, "×", SUB)
         } else if !focus {
-            g.rounded(Area(334, 69, 56, 22), 4, EDGE);
-            g.center(Area(334, 69, 56, 22), 12, WHITE, "Ctrl F");
+            g.rounded(Area(334, 68, 56, 24), 4, EDGE);
+            g.center(Area(334, 68, 56, 24), 12, WHITE, "Ctrl F");
         }
         button(
             Hit::Filter,
             14,
-            "Filter  ▾",
-            if a.query.first() == Some(&35) {
+            if a.fly.as_ref().is_some_and(|f| f.kind == PanelMenu::Filter) {
+                "Filter  ▴"
+            } else {
+                "Filter  ▾"
+            },
+            if a.fly.as_ref().is_some_and(|f| f.kind == PanelMenu::Filter)
+                || matches!(a.query.first(), Some(35 | 43 | 64))
+            {
                 ACCENT
             } else {
                 SUB
@@ -770,7 +795,7 @@ fn layout(g: &Canvas, a: &App) {
                 if a.confirm { 0xffaa88 } else { SUB },
             )
         }
-        if g.visible(136, 360) {
+        if g.visible(136, FOOT - 136) {
             let list = a.list();
             if list.is_empty() {
                 let (title, detail) = if !a.query.is_empty() {
@@ -800,20 +825,25 @@ fn layout(g: &Canvas, a: &App) {
                         ),
                     )
                 };
-                g.rounded(Area(190, 250, 29, 32), 4, EDGE);
-                g.rounded(Area(197, 257, 29, 32), 4, SUB);
-                g.rounded(Area(199, 259, 25, 28), 3, BG);
-                g.rect(204, 267, 15, 2, ACCENT);
-                g.rect(204, 273, 10, 2, ACCENT);
-                g.center(Area(16, 303, 384, 30), 21, WHITE, title);
-                g.center(Area(16, 338, 384, 24), 15, SUB, detail)
+                g.rounded(Area(190, 218, 29, 32), 4, EDGE);
+                g.rounded(Area(197, 225, 29, 32), 4, SUB);
+                g.rounded(Area(199, 227, 25, 28), 3, BG);
+                g.rect(204, 235, 15, 2, ACCENT);
+                g.rect(204, 241, 10, 2, ACCENT);
+                g.center(Area(16, 271, 384, 30), 21, WHITE, title);
+                g.center(Area(16, 306, 384, 24), 15, SUB, detail)
             }
-            for (row, &i) in list.iter().skip(a.top).take(6).enumerate() {
-                let y = 136 + row as i32 * 60;
-                if !g.visible(y, 60) {
+            let term = a
+                .search
+                .folded
+                .split_whitespace()
+                .find(|t| !t.starts_with(['#', '+', '@', '~']) && !t.starts_with("on:"));
+            for (row, &i) in list.iter().skip(a.top).take(ROWS).enumerate() {
+                let y = 136 + row as i32 * ROW_H;
+                if !g.visible(y, ROW_H) {
                     continue;
                 }
-                g.rect(16, y + 59, 384, 1, EDGE);
+                g.rect(16, y + ROW_H - 1, 384, 1, EDGE);
                 let c = &a.h.0[i];
                 let selected = a.selection.selected(c);
                 let on = a.pos == a.top + row;
@@ -826,10 +856,10 @@ fn layout(g: &Canvas, a: &App) {
                     } else {
                         0x30241f
                     };
-                    g.rounded(Area(14, y + 1, 388, 57), 6, shade);
+                    g.rounded(Area(14, y + 1, 388, ROW_H - 3), 6, shade);
                 }
                 if selected {
-                    g.rounded(Area(14, y + 1, 388, 57), 6, 0x462d22);
+                    g.rounded(Area(14, y + 1, 388, ROW_H - 3), 6, 0x462d22);
                     g.rect(14, y + 5, 3, 48, ACCENT);
                 }
                 if on {
@@ -933,22 +963,21 @@ fn layout(g: &Canvas, a: &App) {
                     },
                     &info,
                 );
-                g.text(
-                    x,
-                    y + 25,
-                    300 - x,
-                    16,
-                    WHITE,
-                    if hide {
-                        "•••• ••••"
-                    } else {
-                        &c.label[..c
-                            .label
-                            .char_indices()
-                            .nth(120)
-                            .map_or(c.label.len(), |z| z.0)]
-                    },
-                );
+                let text = if hide {
+                    "•••• ••••"
+                } else {
+                    &c.label[..c
+                        .label
+                        .char_indices()
+                        .nth(120)
+                        .map_or(c.label.len(), |z| z.0)]
+                };
+                g.text(x, y + 25, 300 - x, 16, WHITE, text);
+                if !hide {
+                    if let Some(term) = term {
+                        g.highlight(x, y + 25, 300 - x, text, term)
+                    }
+                }
                 button(
                     Hit::Pin(row),
                     14,
@@ -961,23 +990,23 @@ fn layout(g: &Canvas, a: &App) {
                 if let Some((t, ref key)) = a.deleting {
                     if key.ptr_eq(&Arc::downgrade(&c.data)) {
                         let n = (386. * (t.elapsed().as_secs_f32() / 0.12).min(1.)) as i32;
-                        g.rect(15, y, n, 59, BG);
+                        g.rect(15, y, n, ROW_H - 1, BG);
                         g.rect(15 + n, y + 8, 2, 42, 0xff997d);
                     }
                 }
             }
-            if list.len() > 6 && (a.scroll || hot.row().is_some()) {
+            if list.len() > ROWS && (a.scroll || hot.row().is_some()) {
                 g.rect(
                     407,
-                    136 + 360 * a.top as i32 / list.len() as i32,
+                    136 + (FOOT - 136) * a.top as i32 / list.len() as i32,
                     3,
-                    2160 / list.len() as i32,
+                    (FOOT - 136) * ROWS as i32 / list.len() as i32,
                     SUB,
                 )
             }
         }
     }
-    if a.hint {
+    if a.hint && !a.settings_open {
         let hint = match hot {
             Hit::Filter => tr("Filter clips", "Filter salinan"),
             Hit::Pin(_) => "Ctrl+P",
@@ -995,7 +1024,11 @@ fn layout(g: &Canvas, a: &App) {
             let Area(x, y, width, height) = hot.area(a.page);
             let r = Area(
                 (x + width / 2 - 62).clamp(10, 282),
-                if y > 420 { y - 30 } else { y + height + 1 },
+                if y > FOOT - 48 {
+                    y - 30
+                } else {
+                    y + height + 1
+                },
                 124,
                 27,
             );
@@ -1003,32 +1036,43 @@ fn layout(g: &Canvas, a: &App) {
             g.center(r, 14, WHITE, hint);
         }
     }
-    if !g.visible(498, 41) {
+    if !g.visible(FOOT, HEIGHT - FOOT) {
         return;
     }
-    g.rect(0, 498, WIDTH, HEIGHT - 498, INK);
+    g.rect(0, FOOT, WIDTH, HEIGHT - FOOT, INK);
     if !a.settings_open
+        && !a.copied
         && !a.paused
         && !a.ready
         && a.status.is_empty()
         && a.selection.keys.is_empty()
         && a.selection.undo.is_empty()
         && a.job.is_none()
+        && a.fly.is_none()
         && hot == Hit::None
         && a.query.is_empty()
     {
+        if a.list().is_empty() {
+            g.control(Area(18, FOOT + 9, 74, 24), INK, None);
+            g.center(Area(18, FOOT + 9, 74, 24), 12, WHITE, "Ctrl+C");
+            g.text(102, FOOT + 10, 180, 14, SUB, tr("Copy", "Salin"));
+            g.control(Area(284, FOOT + 9, 32, 24), INK, None);
+            g.center(Area(284, FOOT + 9, 32, 24), 12, WHITE, "F2");
+            g.text(323, FOOT + 10, 79, 14, SUB, tr("Settings", "Setelan"));
+            return;
+        }
         for (x, dx, key, label) in [
             (18, 54, "Enter", tr("Paste", "Tempel")),
             (149, 58, "Space", tr("Preview", "Pratinjau")),
         ] {
-            g.control(Area(x, 507, dx, 24), INK, None);
-            g.center(Area(x, 507, dx, 24), 12, WHITE, key);
-            g.text(x + dx + 9, 508, 85, 14, WHITE, label);
+            g.control(Area(x, FOOT + 9, dx, 24), INK, None);
+            g.center(Area(x, FOOT + 9, dx, 24), 12, WHITE, key);
+            g.text(x + dx + 9, FOOT + 10, 85, 14, WHITE, label);
         }
         if a.p.v[21] == 1 {
             g.right(
                 397,
-                509,
+                FOOT + 11,
                 SUB,
                 &format!("WS {:.1} MiB", a.ram as f64 / 1024.),
             );
@@ -1036,7 +1080,14 @@ fn layout(g: &Canvas, a: &App) {
         return;
     }
     let selected;
-    let info = if a.job.is_some() {
+    let info = if a.copied {
+        tr("✓  Copied", "✓  Disalin")
+    } else if a.fly.is_some() {
+        tr(
+            "← → Category    ↑ ↓ Item    Enter    Esc",
+            "← → Kategori    ↑ ↓ Item    Enter    Esc",
+        )
+    } else if a.job.is_some() {
         tr("Saving…", "Menyimpan…")
     } else if !a.selection.keys.is_empty() {
         selected = format!(
@@ -1058,7 +1109,10 @@ fn layout(g: &Canvas, a: &App) {
         match hot {
             Hit::Close => tr("Esc  Hide panel", "Esc  Sembunyikan panel"),
             Hit::Pause if a.paused => tr("Resume history", "Lanjutkan riwayat"),
-            Hit::Pause => tr("Pause clipboard capture", "Jeda riwayat"),
+            Hit::Pause => tr(
+                "Right-click for 5, 15 or 30 minutes",
+                "Klik kanan untuk jeda 5, 15, 30 menit",
+            ),
             Hit::Settings => tr("F2  Open Settings", "F2  Buka Settings"),
             Hit::Delete(_) => tr("Delete  Remove this clip", "Delete  Hapus item ini"),
             Hit::Pin(j) => {
@@ -1068,16 +1122,20 @@ fn layout(g: &Canvas, a: &App) {
                     tr("Ctrl+P  Keep after quitting VECTOR", "Ctrl+P  Pin item ini")
                 }
             }
-            Hit::Clear => tr("Clear all unpinned clips", "Hapus semua item tanpa pin"),
+            Hit::Clear => tr(
+                "Right-click to clear by type or age",
+                "Klik kanan untuk hapus per jenis atau usia",
+            ),
             Hit::ResetQuery => tr("Ctrl+L  Clear search", "Ctrl+L  Reset pencarian"),
             Hit::History | Hit::Pinned => tr("Tab  Switch history and pins", "Tab  Ganti tab"),
             Hit::Paste(_) => tr(
                 "Enter  Use     Ctrl+Shift+V  Plain text",
                 "Enter  Pakai     Ctrl+Shift+V  Teks biasa",
             ),
-            Hit::Setting(_) => tr(
-                "Click to change   ·   Esc  Back",
-                "Klik untuk ubah   ·   Esc  Kembali",
+            Hit::Setting(j) => rows(a, menu_items(a.page)[j]).1,
+            Hit::Filter => tr(
+                "Filter by type, date, collection or app",
+                "Filter jenis, tanggal, koleksi atau aplikasi",
             ),
             _ if a.settings_open && a.page == 4 => tr(
                 "F5  CPU / RAM    F6  Reconnect Win + V",
@@ -1097,14 +1155,14 @@ fn layout(g: &Canvas, a: &App) {
             ),
 
             _ => tr(
-                "Ctrl+1–6   F3 Preview   F4 Privacy   F2 Menu",
-                "Ctrl+1–6   F3 Lihat   F4 Privasi   F2 Menu",
+                "Ctrl+1–5   F3 Preview   F4 Privacy   F2 Menu",
+                "Ctrl+1–5   F3 Lihat   F4 Privasi   F2 Menu",
             ),
         }
     };
     g.text(
         18,
-        510,
+        FOOT + 12,
         if a.p.v[21] == 1 && !a.settings_open {
             308
         } else {
@@ -1117,7 +1175,7 @@ fn layout(g: &Canvas, a: &App) {
     if a.p.v[21] == 1 && !a.settings_open {
         g.text(
             332,
-            510,
+            FOOT + 12,
             74,
             12,
             ACCENT,

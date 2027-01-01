@@ -1,6 +1,7 @@
 use std::sync::{Arc, Weak};
 #[derive(Default)]
 struct SearchCache {
+    fuzzy_enabled: bool,
     key: Vec<u16>,
     folded: String,
     flags: (bool, bool),
@@ -66,7 +67,7 @@ impl SearchCache {
                     .as_deref()
                     .is_some_and(|s| s.contains(&q[1..]) || s.replace(' ', "_").contains(&q[1..])),
                 _ if q.starts_with('~') => fuzzy(&c.label, &q[1..]),
-                _ => matches_label(&c.label, q),
+                _ => matches_label(&c.label, q) || self.fuzzy_enabled && fuzzy(&c.label, q),
             })
         });
         self.folded = folded;
@@ -374,4 +375,99 @@ fn calendar_filter() {
         cache.refresh(&h, &q.encode_utf16().collect::<Vec<_>>(), false, false);
         assert_eq!(cache.result.len(), len);
     }
+}
+
+fn clear_match(c: &Clip, tag: &str, t: u64) -> bool {
+    !c.pin
+        && match tag {
+            "" => true,
+            "#text" => c.format == 13,
+            "#image" => c.format == 8,
+            "#file" => c.format == FILES,
+            "#video" => c.video(),
+            "#old1" => t.saturating_sub(c.created) >= 3600,
+            "#old24" => t.saturating_sub(c.created) >= 86400,
+            _ => false,
+        }
+}
+fn clean_url(s: &str) -> Option<String> {
+    let s = s.trim();
+    if !is_link(s) || s.contains(char::is_whitespace) {
+        return None;
+    }
+    let (base, fragment) = s.split_at(s.find('#').unwrap_or(s.len()));
+    let (path, query) = base.split_once('?')?;
+    let mut changed = false;
+    let mut kept = Vec::new();
+    for part in query.split('&') {
+        let key = part.split('=').next()?.to_ascii_lowercase();
+        if key.starts_with("utm_")
+            || matches!(
+                key.as_str(),
+                "gclid" | "fbclid" | "msclkid" | "dclid" | "mc_cid" | "mc_eid"
+            )
+        {
+            changed = true
+        } else {
+            kept.push(part)
+        }
+    }
+    changed.then(|| {
+        format!(
+            "{path}{}{}{fragment}",
+            if kept.is_empty() { "" } else { "?" },
+            kept.join("&")
+        )
+    })
+}
+
+#[test]
+fn clean_url_preserves_destination() {
+    assert_eq!(
+        clean_url("https://test.invalid/p?a=1&utm_source=x&b=2&FBCLID=z#frag").as_deref(),
+        Some("https://test.invalid/p?a=1&b=2#frag")
+    );
+    assert_eq!(
+        clean_url("http://test.invalid/?gclid=abc").as_deref(),
+        Some("http://test.invalid/")
+    );
+    for s in [
+        "https://example.org/?id=1",
+        "file:///a?utm_x=4",
+        "http://a/#?gclid=x",
+        "https://a/?gclid=x text",
+    ] {
+        assert!(clean_url(s).is_none())
+    }
+}
+#[test]
+fn quick_clear_never_removes_pins() {
+    let mut c = Clip::new(13, vec![65, 0, 0, 0]).unwrap();
+    c.created = 1;
+    assert!(!clear_match(&c, "#old1", 3600));
+    assert!(clear_match(&c, "#old1", 3601));
+    assert!(clear_match(&c, "#text", 1));
+    assert!(!clear_match(&c, "#video", 1));
+    c.pin = true;
+    for tag in ["", "#text", "#old1", "#old24"] {
+        assert!(!clear_match(&c, tag, 90000))
+    }
+}
+#[test]
+fn fuzzy_mode_and_masked_results() {
+    let mut h = History::default();
+    let mut c = Clip::new(13, vec![65, 0, 0, 0]).unwrap();
+    c.label = "VECTOR".into();
+    h.add(c);
+    let q = "vtr".encode_utf16().collect::<Vec<_>>();
+    let mut cache = SearchCache {
+        fuzzy_enabled: true,
+        ..Default::default()
+    };
+    cache.refresh(&h, &q, false, true);
+    assert_eq!(cache.result, [0]);
+    h.0[0].private = true;
+    cache.valid = false;
+    cache.refresh(&h, &q, false, true);
+    assert!(cache.result.is_empty());
 }

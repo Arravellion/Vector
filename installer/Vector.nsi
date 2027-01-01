@@ -192,7 +192,10 @@ FunctionEnd
  Goto end${file}
  restore${file}:
  Delete "$INSTDIR\${file}"
+ ClearErrors
  Rename "$Stage\${file}.old" "$INSTDIR\${file}"
+ IfErrors 0 end${file}
+ CopyFiles /SILENT "$Stage\${file}.old" "$INSTDIR\${file}"
  end${file}:
 !macroend
 Section

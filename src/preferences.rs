@@ -20,20 +20,22 @@ struct Prefs {
     y: i32,
     placed: bool,
     indonesian: bool,
-    panel_size: usize,
+    fuzzy: bool,
+    pin_lock: bool,
     remember: bool,
 }
 impl Prefs {
     fn bytes(&self) -> Vec<u8> {
-        let mut out = b"RLY4".to_vec();
+        let mut out = b"RLY5".to_vec();
         out.extend(self.v.map(|n| n as u8));
         out.extend(self.x.to_le_bytes());
         out.extend(self.y.to_le_bytes());
         out.push(self.placed as u8);
         out.extend([
             self.indonesian as u8,
-            self.panel_size as u8,
+            0,
             self.remember as u8,
+            self.fuzzy as u8 | ((self.pin_lock as u8) << 1),
         ]);
         out
     }
@@ -41,12 +43,18 @@ impl Prefs {
         let mut p = Self::default();
         match (b.get(..4)?, b.len()) {
             (b"RLY2", 37) => {}
-            (b"RLY3", 39) | (b"RLY4", 40)
+            (b"RLY3", 39) | (b"RLY4", 40) | (b"RLY5", 41)
                 if b[37] <= 1 && b[38] < 3 && b.get(39).is_none_or(|&v| v < 2) =>
             {
                 p.remember = b.get(39) == Some(&1);
                 p.indonesian = b[37] == 1;
-                p.panel_size = b[38] as usize;
+                if let Some(&flags) = b.get(40) {
+                    if flags > 3 {
+                        return None;
+                    }
+                    p.fuzzy = flags & 1 == 1;
+                    p.pin_lock = flags & 2 != 0;
+                }
             }
             _ => return None,
         }
@@ -62,7 +70,7 @@ impl Prefs {
         Some(p)
     }
     fn scale(&self, dpi: u32) -> u32 {
-        ((dpi * [80, 88, 96][self.panel_size] + 48) / 96).max(1)
+        ((dpi * 83 + 48) / 96).max(1)
     }
     fn tr(&self, en: &'static str, id: &'static str) -> &'static str {
         if self.indonesian {
@@ -196,18 +204,18 @@ mod pref_tests {
 
 fn menu_items(page: usize) -> &'static [usize] {
     match page {
-        0 => &[5, 0, 1, 2, 3, 4, 31],
-        1 => &[6, 7, 8, 9, 10, 11, 30],
+        0 => &[5, 0, 1, 2, 3, 4, 37, 31],
+        1 => &[6, 7, 8, 9, 10, 11, 38, 30],
         2 => &[12, 13, 14, 15, 36, 16, 17],
-        3 => &[32, 18, 19, 20, 21, 22, 23, 34],
+        3 => &[18, 19, 20, 21, 22, 23, 39, 34],
         _ => &[24, 25, 26, 27, 33, 35, 28, 29],
     }
 }
 fn menu_height(page: usize) -> i32 {
-    360 / menu_items(page).len() as i32
+    (FOOT - 136) / menu_items(page).len() as i32
 }
 fn menu_row(page: usize, y: i32) -> Option<usize> {
-    if !(136..496).contains(&y) {
+    if !(136..FOOT).contains(&y) {
         return None;
     }
     let row = ((y - 136) / menu_height(page)) as usize;
@@ -248,11 +256,15 @@ fn migrate_panel_preferences() {
     assert_eq!(p.tr("English", "Indonesia"), "English");
     assert_eq!(
         (px(WIDTH, p.scale(96)), px(HEIGHT, p.scale(96))),
-        (347, 450)
+        (360, 400)
     );
     p.indonesian = true;
     for size in 0..3 {
-        p.panel_size = size;
+        let mut legacy = p.bytes();
+        legacy.truncate(40);
+        legacy[..4].copy_from_slice(b"RLY4");
+        legacy[38] = size;
+        assert_eq!(Prefs::parse(&legacy), Some(p.clone()));
         assert_eq!(Prefs::parse(&p.bytes()), Some(p.clone()));
         for d in [96, 120, 144, 168, 192] {
             let scale = p.scale(d);
@@ -304,4 +316,22 @@ fn reduced_motion_keeps_old_preferences() {
     p.v[23] = 1;
     assert_eq!(Prefs::parse(&p.bytes()), Some(p));
     assert_eq!(menu_items(3).last(), Some(&34));
+}
+
+#[test]
+fn fixed_panel_and_feature_flags() {
+    let p = Prefs {
+        pin_lock: true,
+        fuzzy: true,
+        remember: true,
+        ..Default::default()
+    };
+    assert_eq!(Prefs::parse(&p.bytes()), Some(p.clone()));
+    for dpi in [96, 120, 144, 168, 192] {
+        let scale = p.scale(dpi);
+        assert!((px(WIDTH, scale) - px(360, dpi)).abs() <= 3);
+        assert!((px(HEIGHT, scale) - px(400, dpi)).abs() <= 3);
+    }
+    assert_eq!(FOOT, HEIGHT - 42);
+    assert!(!menu_items(3).contains(&32));
 }

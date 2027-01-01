@@ -183,14 +183,22 @@ unsafe fn apply_pending(background: bool) -> Option<()> {
     }
     let exe = auxiliary("Vector-upgrade.exe")?;
     fs::rename(&pkg, &exe).ok()?;
-    let _lock = fs::OpenOptions::new()
-        .read(true)
-        .share_mode(1)
-        .open(&exe)
-        .ok()?;
-    if !matches_setup(&fs::read(&exe).ok()?, digest) {
+    let Ok(_lock) = fs::OpenOptions::new().read(true).share_mode(1).open(&exe) else {
+        let _ = fs::rename(&exe, &pkg);
+        return None;
+    };
+    let Ok(data) = fs::read(&exe) else {
+        drop(_lock);
+        let _ = fs::rename(&exe, &pkg);
+        return None;
+    };
+    if !matches_setup(&data, digest) {
+        drop(_lock);
+        let _ = fs::remove_file(&exe);
+        let _ = fs::remove_file(&marker);
         return None;
     }
+    drop(data);
     let mut cmd = std::process::Command::new(&exe);
     cmd.args(["/S", "/RELAYUPDATE=1"]);
     if background {

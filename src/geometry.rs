@@ -1,5 +1,8 @@
 const WIDTH: i32 = 416;
-const HEIGHT: i32 = 540;
+const HEIGHT: i32 = 463;
+const ROWS: usize = 5;
+const ROW_H: i32 = 57;
+const FOOT: i32 = 136 + ROWS as i32 * ROW_H;
 fn px(v: i32, dpi: u32) -> i32 {
     ((v as i64 * dpi as i64 + 48) / 96) as i32
 }

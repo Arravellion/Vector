@@ -217,7 +217,13 @@ impl App {
             return;
         }
         self.status = "";
-        if matches!(i, 10 | 11 | 16 | 17) && self.ask != Some(i) {
+        if self.p.pin_lock && matches!(i, 11 | 17) && self.h.0.iter().any(|c| c.pin) {
+            self.status = self
+                .p
+                .tr("Turn off Pin lock first", "Nonaktifkan kunci pin dahulu");
+            return;
+        }
+        if matches!(i, 10 | 11 | 16 | 17 | 39) && self.ask != Some(i) {
             self.ask = Some(i);
             self.status = self.p.tr(
                 "Click again to confirm · Esc cancels",
@@ -226,7 +232,7 @@ impl App {
             return;
         }
         let confirmed = self.ask.take() == Some(i);
-        if matches!(i, 31 | 32 | 36) {
+        if matches!(i, 31 | 36 | 37 | 38) {
             let mut next = self.p.clone();
             if i == 36 {
                 next.remember = !next.remember;
@@ -239,7 +245,11 @@ impl App {
             } else if i == 31 {
                 next.indonesian = !next.indonesian;
             } else {
-                next.panel_size = (next.panel_size + 1) % 3;
+                if i == 37 {
+                    next.fuzzy = !next.fuzzy
+                } else {
+                    next.pin_lock = !next.pin_lock
+                }
             }
             if persist(&next).is_none() {
                 self.status = self
@@ -248,30 +258,8 @@ impl App {
                 return;
             }
             self.p = next;
-            if i == 32 {
-                let mut r = zeroed();
-                GetWindowRect(w, &mut r);
-                let (area, d) = work_area(POINT {
-                    x: r.left,
-                    y: r.top,
-                });
-                let d = fit_scale(
-                    self.p.scale(d),
-                    area.right - area.left,
-                    area.bottom - area.top,
-                );
-                let (width, height) = (px(WIDTH, d), px(HEIGHT, d));
-                SetWindowPos(
-                    w,
-                    nil(),
-                    r.left.min(area.right - width).max(area.left),
-                    r.top.min(area.bottom - height).max(area.top),
-                    width,
-                    height,
-                    SWP_NOACTIVATE | SWP_NOZORDER,
-                );
-                release_surface();
-            }
+            self.search.valid = false;
+            self.clamp();
             return;
         }
         if i < 24 && OPTIONS[i] > 1 {
@@ -368,6 +356,8 @@ impl App {
                     MessageBeep(0);
                 }
                 4 => {
+                    KillTimer(w, 17);
+                    self.timed = false;
                     self.paused = n != 0;
                     KillTimer(w, 1);
                 }
@@ -447,6 +437,23 @@ impl App {
             17 => {
                 self.begin_io(w, DiskOp::Restore, History::default());
                 return;
+            }
+            39 => {
+                let mut next = Prefs::default();
+                for j in [0, 2, 4, 5, 6, 7, 8] {
+                    next.v[j] = self.p.v[j]
+                }
+                next.indonesian = self.p.indonesian;
+                next.pin_lock = self.p.pin_lock;
+                next.remember = self.p.remember;
+                next.v[18] = CENTERED;
+                if persist(&next).is_none() {
+                    false
+                } else {
+                    self.p = next;
+                    self.place(w);
+                    true
+                }
             }
             34 => {
                 self.p.placed = false;

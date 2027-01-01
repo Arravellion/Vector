@@ -15,6 +15,7 @@ struct Canvas(
     u32,
     RefCell<MiniCache>,
     RefCell<Option<Tile>>,
+    RefCell<Vec<((i32, i32, u32, Option<bool>), Tile)>>,
 );
 impl Drop for Canvas {
     fn drop(&mut self) {
@@ -85,6 +86,7 @@ unsafe fn paint(w: HWND) {
                 bmp,
                 old,
                 dpi,
+                RefCell::default(),
                 RefCell::default(),
                 RefCell::default(),
             ));
@@ -187,7 +189,12 @@ impl Canvas {
             let scale = (48. / t.width as f64).min(38. / t.height as f64);
             let width = (scale * t.width as f64).max(1.) as i32;
             let height = (scale * t.height as f64).max(1.) as i32;
-            let r = self.physical(21 + (48 - width) / 2, y + (60 - height) / 2, width, height);
+            let r = self.physical(
+                21 + (48 - width) / 2,
+                y + (ROW_H - height) / 2,
+                width,
+                height,
+            );
             SetStretchBltMode(self.0, HALFTONE);
             SetBrushOrgEx(self.0, 0, 0, nil());
             StretchDIBits(
@@ -214,10 +221,10 @@ impl Canvas {
             c.data.read(|b| {
                 if c.format == 8 {
                     let Some((w, h)) = dib(b) else { return };
-                    let scale = (376.0 / w as f64).min(400.0 / h as f64);
+                    let scale = (376.0 / w as f64).min(320.0 / h as f64);
                     let dx = (scale * w as f64).max(1.) as i32;
                     let dy = (scale * h as f64).max(1.) as i32;
-                    let r = self.physical((WIDTH - dx) / 2, 60 + (400 - dy) / 2, dx, dy);
+                    let r = self.physical((WIDTH - dx) / 2, 60 + (320 - dy) / 2, dx, dy);
                     let mut info: BITMAPINFO = zeroed();
                     info.bmiHeader = std::ptr::read_unaligned(b.as_ptr().cast());
                     SetStretchBltMode(self.0, HALFTONE);
@@ -237,14 +244,14 @@ impl Canvas {
                         DIB_RGB_COLORS,
                         SRCCOPY,
                     );
-                    self.center(Area(16, 462, 384, 30), 15, SUB, &c.label);
+                    self.center(Area(16, 384, 384, 30), 15, SUB, &c.label);
                 } else {
                     let mut text: Vec<_> = b
                         .chunks_exact(2)
                         .take(4096)
                         .map(|v| u16::from_le_bytes([v[0], v[1]]))
                         .collect();
-                    let mut r = self.physical(20, 74, 376, 406);
+                    let mut r = self.physical(20, 74, 376, 330);
                     let f = font(self.0, 17, self.5);
                     let prev = SelectObject(self.0, f);
                     SetTextColor(self.0, color(WHITE));
@@ -329,6 +336,12 @@ impl Canvas {
         }
         let r = self.physical(x, y, w, h);
         unsafe {
+            let key = (r.right - r.left, r.bottom - r.top, bg, toggle);
+            let mut cache = self.8.borrow_mut();
+            if let Some((_, tile)) = cache.iter().find(|(k, _)| *k == key) {
+                tile.show(self.0, r);
+                return;
+            }
             if let Some(tile) = Tile::render(self.0, r, bg, |dc, w, h| {
                 if let Some(on) = toggle {
                     SetDCBrushColor(dc, color(if on { ACCENT } else { 0x616771 }));
@@ -345,8 +358,63 @@ impl Canvas {
                     RoundRect(dc, edge, edge, w - edge, h - edge, h / 4, h / 4);
                 }
             }) {
-                tile.show(self.0, r)
+                tile.show(self.0, r);
+                if matches!(bg, INK | BG | ACTIVE | 0x202225 | 0x303438) && cache.len() < 12 {
+                    cache.push((key, tile));
+                }
             }
+        }
+    }
+}
+
+// Repaint only the intersecting glyphs using the same font, origin and ellipsis.
+impl Canvas {
+    fn highlight(&self, x: i32, y: i32, width: i32, text: &str, term: &str) {
+        if term.is_empty() {
+            return;
+        }
+        let Some(start) = text
+            .as_bytes()
+            .windows(term.len())
+            .position(|part| part.eq_ignore_ascii_case(term.as_bytes()))
+        else {
+            return;
+        };
+        if !text.is_char_boundary(start) || !text.is_char_boundary(start + term.len()) {
+            return;
+        }
+        unsafe {
+            let dc = self.0;
+            let saved = SaveDC(dc);
+            if saved == 0 {
+                return;
+            }
+            SelectObject(dc, self.1.borrow()[16]);
+            let mut prefix = [0u16; 256];
+            let mut n = 0;
+            let mut extent = |part: &str| {
+                for c in part.encode_utf16().take(256 - n) {
+                    prefix[n] = c;
+                    n += 1;
+                }
+                let mut sz = zeroed();
+                if n > 0 {
+                    GetTextExtentPoint32W(dc, prefix.as_ptr(), n as i32, &mut sz);
+                }
+                sz.cx
+            };
+            let left = extent(&text[..start]);
+            let right = extent(&text[start..start + term.len()]);
+            let r = self.physical(x, y, width, 23);
+            IntersectClipRect(
+                dc,
+                r.left + left,
+                r.top,
+                (r.left + right).min(r.right),
+                r.bottom,
+            );
+            self.text(x, y, width, 16, ACCENT, text);
+            RestoreDC(dc, saved);
         }
     }
 }

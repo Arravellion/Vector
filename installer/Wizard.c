@@ -59,6 +59,30 @@ static int hit(LPARAM lp){
     for(int i=0;i<7;i++){RECT r=area(i);if(visible(i)&&PtInRect(&r,p))return i;}
     return -1;
 }
+static void toggle(HDC dc,int y,BOOL on,COLORREF bg){
+    RECT r=rect(482,y+10,38,19);
+    int w=r.right-r.left,h=r.bottom-r.top;
+    HDC mem=CreateCompatibleDC(dc);
+    HBITMAP bmp=CreateCompatibleBitmap(dc,4*w,4*h);
+    if(!mem||!bmp){
+        if(mem)DeleteDC(mem);
+        if(bmp)DeleteObject(bmp);
+        card(dc,r,on?ACCENT:RGB(97,103,113),19);
+        card(dc,rect(484+(on?19:0),y+12,15,15),FG,15);
+        return;
+    }
+    HGDIOBJ old=SelectObject(mem,bmp);
+    RECT full={0,0,4*w,4*h};
+    fill(mem,full,bg);
+    SelectObject(mem,GetStockObject(DC_BRUSH));SelectObject(mem,GetStockObject(NULL_PEN));
+    SetDCBrushColor(mem,on?ACCENT:RGB(97,103,113));RoundRect(mem,0,0,4*w,4*h,4*h,4*h);
+    int x=on?4*(w-h):0,pad=4*h/9;
+    SetDCBrushColor(mem,FG);Ellipse(mem,x+pad,pad,x+4*h-pad,4*h-pad);
+    int state=SaveDC(dc);
+    SetStretchBltMode(dc,HALFTONE);SetBrushOrgEx(dc,0,0,NULL);
+    StretchBlt(dc,r.left,r.top,w,h,mem,0,0,4*w,4*h,SRCCOPY);
+    RestoreDC(dc,state);SelectObject(mem,old);DeleteObject(bmp);DeleteDC(mem);
+}
 static void render(HWND w){
     PAINTSTRUCT ps;HDC screen=BeginPaint(w,&ps);
     RECT client; GetClientRect(w,&client);
@@ -91,6 +115,9 @@ static void render(HWND w){
         repair?T("Repair","Perbaiki"):
         *arg[2]?T("Update","Perbarui"):T("Install","Pasang")};
     LPCWSTR foot=T("Current user only","Hanya akun ini");
+    if(!removeMode&&!repair&&*arg[2]&&stage==OPTIONS){
+        text(d,rect(28,85,504,22),T("Fixed panel size, new filters and faster paste","Ukuran panel tetap, filter baru dan tempel cepat"),13,500,DIM,0);
+    }
     if(removeMode){
         labels[0]=T("Delete history, favorites, backups, settings and cache","Hapus riwayat, favorit, cadangan, pengaturan dan cache");
         labels[6]=T("Remove","Hapus");
@@ -116,12 +143,11 @@ static void render(HWND w){
         RECT r=area(i);BOOL hot=hover==i;
         if(i<4){
             int y=108+41*i;
-            card(d,r,hot?RGB(44,49,56):CARD,10);
+            card(d,r,hot?RGB(41,45,51):CARD,10);
             if(!removeMode) text(d,rect(38,y,32,39),stage==DONE?L"\xE768":icons[i],17,400,FG,DT_CENTER);
             text(d,rect(removeMode?42:80,y,removeMode?430:395,39),labels[i],removeMode?13:15,500,FG,0);
             BOOL on=(flags&(1<<i))!=0;
-            card(d,rect(482,y+10,36,20),on?ACCENT:RGB(95,103,114),20);
-            card(d,rect(485+(on?16:0),y+13,14,14),FG,14);
+            toggle(d,y,on,hot?RGB(41,45,51):CARD);
         }else if(i==4){
             if(hot)card(d,r,CARD,9);
             text(d,rect(440,24,32,30),L"ID",14,650,lang?ACCENT:DIM,DT_CENTER);

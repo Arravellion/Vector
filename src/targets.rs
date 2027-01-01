@@ -48,9 +48,9 @@ impl Hit {
                 388,
                 menu_height(page) - 1,
             ),
-            Self::Paste(j) => Area(14, 136 + 60 * j as i32, 294, 59),
-            Self::Pin(j) => Area(308, 149 + 60 * j as i32, 58, 34),
-            Self::Delete(j) => Area(368, 149 + 60 * j as i32, 34, 34),
+            Self::Paste(j) => Area(14, 136 + ROW_H * j as i32, 294, ROW_H - 1),
+            Self::Pin(j) => Area(308, 149 + ROW_H * j as i32, 58, 34),
+            Self::Delete(j) => Area(368, 149 + ROW_H * j as i32, 34, 34),
         }
     }
     fn row(self) -> Option<usize> {
@@ -109,8 +109,8 @@ impl View {
                     return h;
                 }
             }
-        } else if y < 496 {
-            let j = ((y - 136) / 60) as usize;
+        } else if y < FOOT {
+            let j = ((y - 136) / ROW_H) as usize;
             if j < self.rows {
                 for h in [Paste(j), Pin(j), Delete(j)] {
                     if inside(h) {
@@ -199,7 +199,7 @@ mod target_tests {
             ..Default::default()
         };
         assert_eq!(v.hit(120, 150), None);
-        assert_eq!(v.hit(120, 341), Setting(4));
+        assert_eq!(v.hit(120, 290), Setting(4));
         assert_eq!(v.hit(89, 77), None);
     }
     #[test]
@@ -221,7 +221,7 @@ mod target_tests {
                 page,
                 ..Default::default()
             };
-            for y in 0..540 {
+            for y in 0..HEIGHT {
                 for x in 0..416 {
                     let h = v.hit(x, y);
                     if h.clickable() {

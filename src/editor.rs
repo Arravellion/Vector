@@ -12,6 +12,10 @@ unsafe extern "system" fn edit_proc(
 ) -> isize {
     let w = GetParent(e);
     match m {
+        WM_SYSKEYDOWN if draft == 0 && (0x31..=0x35).contains(&k) && !down(VK_CONTROL) => {
+            PostMessageW(w, m, k, l);
+            return 0;
+        }
         WM_KEYDOWN => {
             let key = k as u16;
             if draft == 0 && key == VK_V && down(VK_CONTROL) && down(VK_SHIFT) {
@@ -30,7 +34,7 @@ unsafe extern "system" fn edit_proc(
                 && (matches!(
                     key,
                     VK_UP | VK_DOWN | VK_TAB | VK_F2 | VK_F3 | VK_F4 | VK_F5 | VK_F6 | VK_F7
-                ) || down(VK_CONTROL) && matches!(key, VK_L | VK_P | VK_SPACE | 0x31..=0x36))
+                ) || down(VK_CONTROL) && matches!(key, VK_L | VK_P | VK_SPACE | 0x31..=0x35))
             {
                 PostMessageW(w, EDIT_PASS, k, l);
                 return 0;
@@ -119,11 +123,11 @@ impl App {
                 24,
                 80,
                 368,
-                390,
+                310,
                 WS_VSCROLL | (ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN) as u32,
             )
         } else {
-            (47, 70, 306, 23, ES_AUTOHSCROLL as u32)
+            (49, 70, 304, 23, ES_AUTOHSCROLL as u32)
         };
         let e = CreateWindowExW(
             0,
@@ -247,7 +251,7 @@ impl App {
     }
     unsafe fn choose_action(&mut self, w: HWND, id: usize) {
         match id {
-            44..=46 => {
+            44..=46 | 49 => {
                 let Some(&i) = self.list().get(self.pos) else {
                     return;
                 };
@@ -266,6 +270,10 @@ impl App {
                     return;
                 };
                 let value = match id {
+                    49 => {
+                        let Some(url) = clean_url(&text) else { return };
+                        url
+                    }
                     44 => text.trim().to_owned(),
                     45 => text.to_uppercase(),
                     _ => text.to_lowercase(),
@@ -276,7 +284,12 @@ impl App {
                     .collect();
                 self.status = if Clip::new(13, bytes).is_some_and(|c| write(w, &c)) {
                     self.own = GetClipboardSequenceNumber();
-                    self.p.tr("Copied", "Disalin")
+                    self.copied = SetTimer(w, 18, 1200, None) != 0;
+                    if self.copied {
+                        ""
+                    } else {
+                        self.p.tr("Copied", "Disalin")
+                    }
                 } else {
                     self.p.tr("Cannot copy text", "Gagal menyalin teks")
                 };
@@ -329,62 +342,17 @@ impl App {
             17 => self.remove_selection(w, None),
             18 => self.undo_removal(w),
             1..=5 | 10 | 40..=43 => self.act(w, id as u32),
-            20..=33 => {
-                let tag = [
-                    "",
-                    "#text",
-                    "#image",
-                    "#video",
-                    "#file",
-                    "#link",
-                    "#color",
-                    "#code",
-                    "~",
-                    "#today",
-                    "#yesterday",
-                    "#work",
-                    "#personal",
-                    "#ideas",
-                ][id - 20];
-                let old = String::from_utf16_lossy(&self.query);
-                let text = old
-                    .split_whitespace()
-                    .filter(|s| !s.starts_with('#'))
-                    .collect::<Vec<_>>()
-                    .join(" ");
-                let q = if id == 20 {
-                    String::new()
-                } else if id == 28 {
-                    format!("~{}", text.trim_start_matches('~'))
-                } else {
-                    format!("{tag} {text}")
-                };
-                self.query = q.encode_utf16().take(96).collect();
-                self.pos = 0;
-                self.clamp();
-                if id != 20 {
-                    self.begin_edit(w, false);
-                }
-            }
             _ => {}
         }
         InvalidateRect(w, nil(), 0);
     }
 }
-unsafe fn popup(w: HWND, filter: bool, l: isize) {
+unsafe fn popup(w: HWND, l: isize) {
     let mut pt = POINT {
         x: l as i16 as i32,
         y: (l >> 16) as i16 as i32,
     };
-    if filter {
-        let Area(x, y, _, height) = Hit::Filter.area(0);
-        let d = client_scale(w);
-        pt = POINT {
-            x: px(x, d),
-            y: px(y + height, d),
-        };
-        ClientToScreen(w, &mut pt);
-    } else if l == -1 {
+    if l == -1 {
         GetCursorPos(&mut pt);
     }
     let mut client = pt;
@@ -393,7 +361,7 @@ unsafe fn popup(w: HWND, filter: bool, l: isize) {
     if menu.is_null() {
         return;
     }
-    let mut filters = Vec::<String>::new();
+
     let mut selected = None;
     let bg = CreateSolidBrush(color(ACTIVE));
     let mut info: MENUINFO = zeroed();
@@ -413,66 +381,7 @@ unsafe fn popup(w: HWND, filter: bool, l: isize) {
             menu_label(menu, 0, id, t);
         };
         let p = a.p.clone();
-        if filter {
-            for (j, t) in [
-                p.tr("All", "Semua"),
-                p.tr("Text", "Teks"),
-                p.tr("Images", "Gambar"),
-                "Video",
-                p.tr("Files", "Berkas"),
-                p.tr("Links", "Tautan"),
-                p.tr("Colors", "Warna"),
-                p.tr("Code", "Kode"),
-                p.tr("Fuzzy search    ~", "Pencarian samar    ~"),
-                p.tr("Today", "Hari ini"),
-                p.tr("Yesterday", "Kemarin"),
-                p.tr("Work", "Kerja"),
-                p.tr("Personal", "Pribadi"),
-                p.tr("Ideas", "Ide"),
-            ]
-            .iter()
-            .enumerate()
-            {
-                add(20 + j, t)
-            }
-            for by_app in [false, true] {
-                let mut entries = std::collections::BTreeSet::new();
-                for clip in &a.h.0 {
-                    if clip.private && p.v[6] == 0 {
-                        continue;
-                    }
-                    if let Some(name) = if by_app { &clip.source } else { &clip.custom } {
-                        entries.insert(name.as_ref());
-                    }
-                }
-                if entries.is_empty() {
-                    continue;
-                }
-                let sub = CreatePopupMenu();
-                if sub.is_null() {
-                    continue;
-                }
-                for name in entries {
-                    let tag = if by_app {
-                        format!("@={}", name.replace(' ', "_"))
-                    } else {
-                        format!("+={name}")
-                    };
-                    menu_label(sub, 0, 100 + filters.len(), name);
-                    filters.push(tag);
-                }
-                menu_label(
-                    menu,
-                    MF_POPUP,
-                    sub as usize,
-                    if by_app {
-                        p.tr("Applications", "Aplikasi")
-                    } else {
-                        p.tr("Collections", "Koleksi")
-                    },
-                );
-            }
-        } else {
+        {
             if l != -1 {
                 let d = client_scale(w);
                 let Some(j) = a
@@ -503,6 +412,9 @@ unsafe fn popup(w: HWND, filter: bool, l: isize) {
                     11,
                     p.tr("Edit before paste    F7", "Edit sebelum tempel    F7"),
                 );
+                if clean_url(&c.label).is_some() {
+                    add(49, p.tr("Copy clean URL", "Salin URL bersih"));
+                }
                 add(44, p.tr("Copy trimmed", "Salin tanpa spasi luar"));
                 add(45, p.tr("Copy uppercase", "Salin huruf besar"));
                 add(46, p.tr("Copy lowercase", "Salin huruf kecil"));
@@ -597,14 +509,7 @@ unsafe fn popup(w: HWND, filter: bool, l: isize) {
                     };
                     a.pos = pos;
                 }
-                if let Some(tag) = filters.get((id as usize).wrapping_sub(100)) {
-                    a.query = tag.encode_utf16().collect();
-                    a.pos = 0;
-                    a.clamp();
-                    a.begin_edit(w, false);
-                } else {
-                    a.choose_action(w, id as usize);
-                }
+                a.choose_action(w, id as usize);
                 InvalidateRect(w, nil(), 0);
             }
         })

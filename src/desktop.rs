@@ -1,4 +1,7 @@
 use super::*;
+use windows_sys::Win32::System::RemoteDesktop::{
+    WTSRegisterSessionNotification, WTSUnRegisterSessionNotification, NOTIFY_FOR_THIS_SESSION,
+};
 #[path = "shortcut.rs"]
 mod shortcut;
 use std::{
@@ -341,6 +344,9 @@ struct App {
     query: Vec<u16>,
     only: bool,
     paused: bool,
+    timed: bool,
+    fly: Option<Flyout>,
+    copied: bool,
     privacy: bool,
     preview: bool,
     motion: Option<(std::time::Instant, i32, i32, i32)>,
@@ -364,6 +370,7 @@ struct App {
 }
 thread_local! {static STATE:RefCell<App>=RefCell::new(App::default());}
 include!("editor.rs");
+include!("flyout.rs");
 include!("media.rs");
 include!("storage.rs");
 include!("settings.rs");
@@ -374,6 +381,7 @@ impl App {
         &self.search.result
     }
     fn clamp(&mut self) {
+        self.search.fuzzy_enabled = self.p.fuzzy;
         self.search
             .refresh(&self.h, &self.query, self.only, self.p.v[6] == 0);
         self.selection.keys.retain(|key| {
@@ -387,12 +395,13 @@ impl App {
         self.top = self
             .top
             .min(self.pos)
-            .max(self.pos.saturating_sub(5))
-            .min(count.saturating_sub(6));
-        self.visible_rows = count.saturating_sub(self.top).min(6);
+            .max(self.pos.saturating_sub(ROWS - 1))
+            .min(count.saturating_sub(ROWS));
+        self.visible_rows = count.saturating_sub(self.top).min(ROWS);
     }
     unsafe fn show(&mut self, w: HWND) {
         self.end_edit(w);
+        self.fly = None;
         if self.closing.take().is_some() {
             KillTimer(w, 13);
             ShowWindow(w, SW_HIDE);
@@ -426,8 +435,12 @@ impl App {
         self.settings(false);
         self.expiry(w);
         self.clamp();
-        self.defer_thumbs =
-            self.p.v[22] == 0 && self.list().iter().take(6).any(|&i| self.h.0[i].format == 8);
+        self.defer_thumbs = self.p.v[22] == 0
+            && self
+                .list()
+                .iter()
+                .take(ROWS)
+                .any(|&i| self.h.0[i].format == 8);
         self.hover_start = None;
         self.cpu_start = None;
         self.cpu = None;
@@ -581,6 +594,12 @@ impl App {
             }
             5 | 15 => {
                 if let Some(i) = i {
+                    if self.p.pin_lock && self.h.0[i].pin {
+                        self.status = self
+                            .p
+                            .tr("Unpin before deleting", "Lepas pin sebelum menghapus");
+                        return;
+                    }
                     if action == 5
                         && self.animate
                         && self.p.v[23] == 0
@@ -600,6 +619,8 @@ impl App {
                 }
             }
             6 => {
+                KillTimer(w, 17);
+                self.timed = false;
                 self.paused = !self.paused;
                 self.p.v[4] = self.paused as usize;
                 self.store();
@@ -646,6 +667,9 @@ impl App {
             }
         }
         if changed {
+            if IsWindowVisible(w) != 0 && !self.privacy && !self.settings_open {
+                self.copied = SetTimer(w, 18, 1000, None) != 0;
+            }
             self.search.valid = false;
             self.selection.undo.clear();
             KillTimer(w, 12);
@@ -690,6 +714,31 @@ impl App {
                 WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_LBUTTONUP | WM_KEYDOWN | WM_CHAR | WM_MOUSEWHEEL
             )
         {
+            return;
+        }
+        if m == WM_TIMER && k == 17 {
+            KillTimer(w, 17);
+            if self.timed {
+                self.paused = false;
+                self.timed = false;
+                InvalidateRect(w, nil(), 0);
+            }
+            return;
+        }
+        if m == WM_TIMER && k == 18 {
+            KillTimer(w, 18);
+            self.copied = false;
+            let d = client_scale(w);
+            let r = RECT {
+                left: 0,
+                top: px(FOOT, d),
+                right: px(WIDTH, d),
+                bottom: px(HEIGHT, d),
+            };
+            InvalidateRect(w, &r, 0);
+            return;
+        }
+        if self.menu_event(w, m, k, l) {
             return;
         }
         if m == WM_TIMER && k == 11 {
@@ -984,7 +1033,7 @@ impl App {
                     {
                         self.file_details.retain(|v| !v.key.ptr_eq(&t.key));
                         self.file_details.insert(0, t);
-                        self.file_details.truncate(6);
+                        self.file_details.truncate(ROWS);
                     }
                 }
             }
@@ -1258,7 +1307,7 @@ impl App {
                         self.settings(true);
                         self.pointer.keyboard = true;
                     }
-                    0x31..=0x36
+                    0x31..=0x35
                         if down(VK_CONTROL)
                             && !down(VK_MENU)
                             && !down(VK_SHIFT)
@@ -1416,6 +1465,7 @@ unsafe fn clear_fade(w: HWND) {
 // HTCAPTION lets Windows own the move loop and compositor cadence.
 thread_local! {
  static MOVING:std::cell::Cell<Option<(i32,i32)>>=const{std::cell::Cell::new(None)};
+ static SHELL_RESTART:std::cell::Cell<u32>=const{std::cell::Cell::new(0)};
  static LISTENER_RETRIES:std::cell::Cell<u8>=const{std::cell::Cell::new(0)};
 }
 unsafe fn reconnect_listener(w: HWND) {
@@ -1429,6 +1479,26 @@ unsafe fn reconnect_listener(w: HWND) {
 }
 unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
     match m {
+        WM_SYSKEYDOWN if (0x31..=0x35).contains(&k) && l & (1 << 29) != 0 && !down(VK_CONTROL) => {
+            if l & (1 << 30) == 0 {
+                STATE.with(|s| {
+                    if let Ok(mut a) = s.try_borrow_mut() {
+                        let j = k - 0x31;
+                        if !a.privacy
+                            && !a.settings_open
+                            && !a.draft
+                            && !a.preview
+                            && a.fly.is_none()
+                            && j < a.visible_rows
+                        {
+                            a.pos = a.top + j;
+                            a.act(w, 1);
+                        }
+                    }
+                });
+            }
+            return 0;
+        }
         WM_DROPFILES => {
             let h = k as HDROP;
             STATE.with(|s| {
@@ -1474,8 +1544,43 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
             return 0;
         }
         WM_MEASUREITEM | WM_DRAWITEM if k == 0 && l != 0 && draw_popup(w, m, l) => return 1,
-        WM_CONTEXTMENU | FILTER_MENU => {
-            popup(w, m == FILTER_MENU, l);
+        FILTER_MENU => {
+            STATE.with(|s| {
+                if let Ok(mut a) = s.try_borrow_mut() {
+                    a.menu_open(w, PanelMenu::Filter)
+                }
+            });
+            return 0;
+        }
+        WM_CONTEXTMENU => {
+            let handled = STATE.with(|s| {
+                let Ok(mut a) = s.try_borrow_mut() else {
+                    return true;
+                };
+                if a.fly.take().is_some() {
+                    InvalidateRect(w, nil(), 0);
+                    return true;
+                }
+                if l == -1 {
+                    return false;
+                }
+                let mut p = POINT {
+                    x: l as i16 as i32,
+                    y: (l >> 16) as i16 as i32,
+                };
+                ScreenToClient(w, &mut p);
+                let d = client_scale(w);
+                match a.viewport().hit(units(p.x, d), units(p.y, d)) {
+                    Hit::Pause => a.menu_open(w, PanelMenu::Pause),
+                    Hit::Clear => a.menu_open(w, PanelMenu::Clear),
+                    _ => return false,
+                }
+                true
+            });
+            if !handled {
+                popup(w, l);
+            }
+
             return 0;
         }
         WM_CTLCOLOREDIT => {
@@ -1486,7 +1591,14 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
             return GetStockObject(DC_BRUSH) as isize;
         }
         WM_SETCURSOR if (l as u16) == HTCAPTION as u16 => {
-            SetCursor(LoadCursorW(nil(), IDC_SIZEALL));
+            SetCursor(LoadCursorW(
+                nil(),
+                if MOVING.get().is_some() {
+                    IDC_SIZEALL
+                } else {
+                    IDC_ARROW
+                },
+            ));
             return 1;
         }
         WM_SETCURSOR if (l as u16) == HTCLIENT as u16 && k == w as usize => {
@@ -1499,7 +1611,16 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
                     .ok()
                     .filter(|a| !a.preview && !a.privacy && !a.draft)
                     .map_or(Hit::None, |a| {
-                        a.viewport().hit(units(point.x, d), units(point.y, d))
+                        let (x, y) = (units(point.x, d), units(point.y, d));
+                        if let Some(f) = &a.fly {
+                            if f.hit(x, y).is_some() || Hit::Filter.area(0).has(x, y) {
+                                Hit::Filter
+                            } else {
+                                Hit::None
+                            }
+                        } else {
+                            a.viewport().hit(x, y)
+                        }
                     })
             });
             SetCursor(LoadCursorW(
@@ -1522,7 +1643,7 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
             if Hit::Drag.area(0).has(units(p.x, dpi), units(p.y, dpi))
                 && STATE.with(|s| {
                     s.try_borrow()
-                        .is_ok_and(|a| !a.preview && !a.privacy && !a.draft)
+                        .is_ok_and(|a| !a.preview && !a.privacy && !a.draft && a.fly.is_none())
                 })
             {
                 return HTCAPTION as isize;
@@ -1553,7 +1674,16 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
             reconnect_listener(w);
             return 0;
         }
-        WM_POWERBROADCAST if k == PBT_APMRESUMEAUTOMATIC as usize => {
+        WM_WTSSESSION_CHANGE if k == WTS_SESSION_LOCK as usize => {
+            KillTimer(w, 15);
+            KillTimer(w, 2);
+            ShowWindow(w, SW_HIDE);
+            return 0;
+        }
+        _ if (m == WM_POWERBROADCAST && k == PBT_APMRESUMEAUTOMATIC as usize)
+            || (m == WM_WTSSESSION_CHANGE && k == WTS_SESSION_UNLOCK as usize)
+            || (m != 0 && m == SHELL_RESTART.get()) =>
+        {
             RemoveClipboardFormatListener(w);
             LISTENER_RETRIES.set(3);
             reconnect_listener(w);
@@ -1577,9 +1707,11 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
             InvalidateRect(w, nil(), 0);
             UpdateWindow(w);
             MOVING.set(Some((rect.left, rect.top)));
+            SetCursor(LoadCursorW(nil(), IDC_SIZEALL));
         }
         WM_EXITSIZEMOVE => {
             let origin = MOVING.take();
+            SetCursor(LoadCursorW(nil(), IDC_ARROW));
             let mut r = zeroed();
             GetWindowRect(w, &mut r);
             STATE.with(|s| {
@@ -1679,6 +1811,9 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
         WM_ACTIVATE if (k & 65535) == 0 => {
             STATE.with(|s| {
                 if let Ok(mut a) = s.try_borrow_mut() {
+                    if a.fly.take().is_some() {
+                        InvalidateRect(w, nil(), 0);
+                    }
                     a.hover(w, Hit::None);
                     a.pointer = Pointer::default();
                 }
@@ -1702,6 +1837,7 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
             });
         }
         WM_DESTROY => {
+            WTSUnRegisterSessionNotification(w);
             STATE.with(|s| {
                 if let Ok(mut a) = s.try_borrow_mut() {
                     a.end_edit(w);
@@ -1985,6 +2121,8 @@ pub unsafe fn run() {
             a.expiry(w);
         }
     });
+    SHELL_RESTART.set(RegisterWindowMessageW(w!("TaskbarCreated")));
+    WTSRegisterSessionNotification(w, NOTIFY_FOR_THIS_SESSION);
     DragAcceptFiles(w, 1);
     if cache_path().is_some_and(|d| d.exists()) {
         SetTimer(w, 11, 86400000, None);
@@ -2073,7 +2211,7 @@ fn panel_toggle_windows() {
         for size in 0..3 {
             STATE.with(|s| {
                 let mut a = s.borrow_mut();
-                a.p.panel_size = size;
+
                 a.p.v[23] = usize::from(size == 1);
             });
             SendMessageW(w, WIN_V, 0, 0);
@@ -2120,6 +2258,11 @@ fn panel_toggle_windows() {
             a.search.valid = false;
         });
         SendMessageW(w, WM_HOTKEY, 1, 0);
+        SendMessageW(w, FILTER_MENU, 0, 0);
+        UpdateWindow(w);
+        STATE.with(|s| assert!(s.borrow().fly.is_some()));
+        SendMessageW(w, WM_KEYDOWN, VK_ESCAPE as usize, 1);
+        STATE.with(|s| assert!(s.borrow().fly.is_none()));
         SendMessageW(w, WM_KEYDOWN, VK_SPACE as usize, 1);
         STATE.with(|s| assert!(s.borrow().preview));
         SendMessageW(w, WM_KEYDOWN, VK_SPACE as usize, 1);

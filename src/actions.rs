@@ -4,6 +4,9 @@ const RELEASE_CACHE: u32 = WM_APP + 19;
 impl App {
     unsafe fn discard_ui(&mut self, w: HWND) {
         self.end_edit(w);
+        self.fly = None;
+        self.copied = false;
+        KillTimer(w, 18);
         self.selection = Selection::default();
         self.drag_start = None;
         self.drag_clip = None;
@@ -19,6 +22,9 @@ impl App {
     unsafe fn dismiss(&mut self, w: HWND) {
         if self.animate && self.p.v[23] == 0 && !self.privacy && SetTimer(w, 13, 15, None) != 0 {
             self.end_edit(w);
+            self.fly = None;
+            self.copied = false;
+            KillTimer(w, 18);
             KillTimer(w, 4);
             self.motion = None;
             SetWindowLongW(
