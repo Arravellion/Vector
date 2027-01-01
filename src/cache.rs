@@ -15,7 +15,7 @@ impl SearchCache {
         let folded = String::from_utf16_lossy(query).to_lowercase();
         let narrow = self.valid
             && self.flags == (only, mask)
-            && !folded.contains(['#', '@', '~', ':'])
+            && !folded.contains(['#', '@', '~', ':', '+'])
             && folded.starts_with(&self.folded);
         if !narrow {
             self.result.clear();
@@ -48,6 +48,14 @@ impl SearchCache {
                 "#yesterday" => local_day(c.created) == today - 1,
                 "#work" => c.collection == 1,
                 "#personal" => c.collection == 2,
+                _ if q.starts_with("+=") => c.custom.as_deref() == Some(&q[2..]),
+                _ if q.starts_with("@=") => c
+                    .source
+                    .as_deref()
+                    .is_some_and(|s| s.to_lowercase().replace(' ', "_") == q[2..]),
+                _ if q.starts_with('+') && q.len() > 1 => {
+                    c.custom.as_deref().is_some_and(|s| s.starts_with(&q[1..]))
+                }
                 "#ideas" => c.collection == 3,
                 _ if q.starts_with("on:") => iso_day(&q[3..]) == Some(local_day(c.created)),
                 "#link" => is_link(&c.label),
@@ -139,10 +147,10 @@ impl MiniCache {
             let stride = (w * pixel).next_multiple_of(4);
             let mut bgra = vec![0; 4 * width * height];
             for y in 0..height {
-                let line = y * h / height;
+                let line = (2 * y + 1) * h / (2 * height);
                 let sy = if b[11] & 128 != 0 { line } else { h - 1 - line };
                 for x in 0..width {
-                    let i = 40 + sy * stride + (x * w / width) * pixel;
+                    let i = 40 + sy * stride + ((2 * x + 1) * w / (2 * width)) * pixel;
                     let j = (y * width + x) * 4;
                     bgra[j..j + 3].copy_from_slice(&b[i..i + 3])
                 }

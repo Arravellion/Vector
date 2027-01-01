@@ -261,3 +261,17 @@ fn search_includes_shortcut_and_reserves_clear() {
         assert_eq!(v.hit(400, 80), Hit::None);
     }
 }
+
+#[test]
+fn filter_never_overlaps_drag() {
+    for d in [80, 96, 120, 144, 192] {
+        for (x, y, expected) in [
+            (54, 25, Hit::Drag),
+            (228, 117, Hit::Filter),
+            (373, 82, Hit::Search),
+        ] {
+            let map = |v| units(px(v, d), d);
+            assert_eq!(View::default().hit(map(x), map(y)), expected);
+        }
+    }
+}

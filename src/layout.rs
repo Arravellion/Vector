@@ -348,21 +348,69 @@ fn wordmark(g: &Canvas) {
         ],
     ];
     unsafe {
-        let brush = SelectObject(g.0, GetStockObject(DC_BRUSH));
-        let pen = SelectObject(g.0, GetStockObject(NULL_PEN));
-        let mut points = [POINT { x: 0, y: 0 }; 16];
-        for (i, glyph) in GLYPHS.iter().enumerate() {
-            for (p, &(x, y)) in points.iter_mut().zip(glyph.iter()) {
-                *p = POINT {
-                    x: px(54 + x, g.5),
-                    y: px(18 + y, g.5),
+        let r = g.physical(16, 10, 148, 32);
+        let mut slot = g.7.borrow_mut();
+        if slot.is_none() {
+            // Match the four solid paths in assets/Vector.svg at the current DPI.
+            *slot = Tile::render(g.0, r, INK, |dc, w, h| {
+                let mut points = [POINT { x: 0, y: 0 }; 16];
+                let mut poly = |path: &[(i32, i32)], shade, logo| {
+                    for (p, &(x, y)) in points.iter_mut().zip(path) {
+                        if logo {
+                            p.x = (x * h + 256) / 512;
+                            p.y = (y * h + 256) / 512;
+                        } else {
+                            p.x = ((38 + x) * w + 74) / 148;
+                            p.y = ((17 + 2 * y) * h + 32) / 64;
+                        }
+                    }
+                    SetDCBrushColor(dc, color(shade));
+                    Polygon(dc, points.as_ptr(), path.len() as i32);
                 };
-            }
-            SetDCBrushColor(g.0, color(if i == 5 { INK } else { WHITE }));
-            Polygon(g.0, points.as_ptr(), glyph.len() as i32);
+                poly(
+                    &[
+                        (12, 93),
+                        (137, 93),
+                        (262, 308),
+                        (291, 256),
+                        (461, 140),
+                        (265, 483),
+                        (201, 483),
+                    ],
+                    ACCENT,
+                    true,
+                );
+                poly(
+                    &[(201, 483), (262, 308), (291, 256), (461, 140), (265, 483)],
+                    0xff5722,
+                    true,
+                );
+                poly(
+                    &[
+                        (274, 222),
+                        (368, 84),
+                        (320, 104),
+                        (357, 37),
+                        (416, 37),
+                        (443, 69),
+                        (392, 133),
+                    ],
+                    ACCENT,
+                    true,
+                );
+                poly(
+                    &[(431, 37), (475, 37), (500, 67), (408, 144), (456, 69)],
+                    WHITE,
+                    true,
+                );
+                for (i, path) in GLYPHS.iter().enumerate() {
+                    poly(path, if i == 5 { INK } else { WHITE }, false)
+                }
+            });
         }
-        SelectObject(g.0, pen);
-        SelectObject(g.0, brush);
+        if let Some(tile) = slot.as_ref() {
+            tile.show(g.0, r)
+        }
     }
 }
 fn layout(g: &Canvas, a: &App) {
@@ -412,6 +460,37 @@ fn layout(g: &Canvas, a: &App) {
             14,
             SUB,
             tr("F4  Resume     Esc  Close", "F4  Lanjutkan     Esc  Tutup"),
+        );
+        return;
+    }
+    if a.naming.is_some() {
+        g.text(
+            18,
+            22,
+            380,
+            18,
+            WHITE,
+            tr("Collection name", "Nama koleksi"),
+        );
+        g.rounded(Area(16, 80, 384, 44), 6, ACTIVE);
+        g.text(
+            18,
+            139,
+            380,
+            14,
+            SUB,
+            tr(
+                "1–24 letters, numbers, _ or -",
+                "1–24 huruf, angka, _ atau -",
+            ),
+        );
+        g.text(
+            18,
+            172,
+            380,
+            14,
+            ACCENT,
+            tr("Enter  Pin    Esc  Cancel", "Enter  Pin    Esc  Batal"),
         );
         return;
     }
@@ -479,22 +558,15 @@ fn layout(g: &Canvas, a: &App) {
     }
     if g.visible(0, 52) {
         g.rect(0, 0, WIDTH, 52, INK);
-        unsafe {
-            let icon = g.7;
-            let r = g.physical(16, 10, 32, 32);
-            DrawIconEx(
-                g.0,
-                r.left,
-                r.top,
-                icon,
-                r.right - r.left,
-                r.bottom - r.top,
-                0,
-                nil(),
-                DI_NORMAL,
+        wordmark(g);
+        if !a.settings_open {
+            g.center(
+                Area(172, 9, 82, 34),
+                12,
+                SUB,
+                &format!("{:02} / {:02}", a.h.0.len(), a.p.count()),
             );
         }
-        wordmark(g);
         g.rect(0, 51, WIDTH, 1, EDGE);
         if a.settings_open {
             g.rect(176, 18, 1, 16, EDGE);
@@ -603,16 +675,18 @@ fn layout(g: &Canvas, a: &App) {
             if !passive && (value == tr("On", "Aktif") || value == tr("Off", "Nonaktif")) {
                 let enabled = value == tr("On", "Aktif");
                 let cy = y + height / 2;
-                g.rounded(
-                    Area(348, cy - 9, 38, 18),
-                    9,
-                    if enabled { ACCENT } else { 0x616771 },
-                );
-                g.rounded(
-                    Area(if enabled { 370 } else { 350 }, cy - 7, 14, 14),
-                    7,
-                    WHITE,
-                );
+                let bg = if hovered {
+                    if a.pointer.pressed == hot {
+                        0x404444
+                    } else {
+                        shade_between(BG, 0x303438, hover_t)
+                    }
+                } else if on {
+                    ACTIVE
+                } else {
+                    BG
+                };
+                g.control(Area(348, cy - 9, 38, 18), bg, Some(enabled));
             } else {
                 g.right(right, mid + 19, col, value);
                 if !passive {
@@ -726,13 +800,13 @@ fn layout(g: &Canvas, a: &App) {
                         ),
                     )
                 };
-                g.rounded(Area(190, 211, 29, 32), 4, EDGE);
-                g.rounded(Area(197, 218, 29, 32), 4, SUB);
-                g.rounded(Area(199, 220, 25, 28), 3, BG);
-                g.rect(204, 228, 15, 2, ACCENT);
-                g.rect(204, 234, 10, 2, ACCENT);
-                g.center(Area(16, 259, 384, 30), 21, WHITE, title);
-                g.center(Area(16, 294, 384, 24), 15, SUB, detail)
+                g.rounded(Area(190, 250, 29, 32), 4, EDGE);
+                g.rounded(Area(197, 257, 29, 32), 4, SUB);
+                g.rounded(Area(199, 259, 25, 28), 3, BG);
+                g.rect(204, 267, 15, 2, ACCENT);
+                g.rect(204, 273, 10, 2, ACCENT);
+                g.center(Area(16, 303, 384, 30), 21, WHITE, title);
+                g.center(Area(16, 338, 384, 24), 15, SUB, detail)
             }
             for (row, &i) in list.iter().skip(a.top).take(6).enumerate() {
                 let y = 136 + row as i32 * 60;
@@ -835,7 +909,9 @@ fn layout(g: &Canvas, a: &App) {
                     format!("{kind}  ·  {age}")
                 };
                 if !hide {
-                    if let Some(source) = &c.source {
+                    if let Some(tag) = &c.custom {
+                        info = format!("{kind} / +{tag}  ·  {age}");
+                    } else if let Some(source) = &c.source {
                         info = format!("{kind} / {}  ·  {age}", source.to_uppercase());
                         if let Some(d) = details {
                             info.push_str("  ·  ");
@@ -943,10 +1019,9 @@ fn layout(g: &Canvas, a: &App) {
     {
         for (x, dx, key, label) in [
             (18, 54, "Enter", tr("Paste", "Tempel")),
-            (161, 34, "F3", tr("Preview", "Pratinjau")),
+            (149, 58, "Space", tr("Preview", "Pratinjau")),
         ] {
-            g.rounded(Area(x, 507, dx, 24), 4, SUB);
-            g.rounded(Area(x + 1, 508, dx - 2, 22), 3, INK);
+            g.control(Area(x, 507, dx, 24), INK, None);
             g.center(Area(x, 507, dx, 24), 12, WHITE, key);
             g.text(x + dx + 9, 508, 85, 14, WHITE, label);
         }
@@ -965,7 +1040,7 @@ fn layout(g: &Canvas, a: &App) {
         tr("Saving…", "Menyimpan…")
     } else if !a.selection.keys.is_empty() {
         selected = format!(
-            "{}   {}   ·   Del   /   Esc",
+            "{}   {}   ·   Ctrl+Enter   /   Del   /   Esc",
             a.selection.keys.len(),
             tr("selected", "dipilih")
         );

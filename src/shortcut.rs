@@ -195,6 +195,7 @@ pub(super) unsafe fn recover(w: HWND) -> bool {
             }
             UnregisterHotKey(w, 2);
         }
+        monitor(w, true);
         if PostThreadMessageW(tid, REFRESH, 1, 0) != 0 {
             return true;
         }
@@ -240,7 +241,12 @@ unsafe extern "system" fn foreground(
     _: u32,
     _: u32,
 ) {
-    if hw.is_null() || WINDOW.get().is_null() {
+    if hw.is_null() || WINDOW.get().is_null() || hw != GetForegroundWindow() {
+        return;
+    }
+    // Opening our overlay is not a change of target. Keep the physical
+    // key state until release, even when the manager remains underneath.
+    if hw == WINDOW.get() {
         return;
     }
     let manager = is_manager(hw);

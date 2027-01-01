@@ -450,7 +450,7 @@ impl App {
             }
             34 => {
                 self.p.placed = false;
-                self.p.v[18] = 2;
+                self.p.v[18] = CENTERED;
                 self.place(w);
                 persist(&self.p).is_some()
             }

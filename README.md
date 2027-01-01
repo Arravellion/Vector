@@ -7,7 +7,9 @@
 
 # VECTOR
 
-**v1.1.0** · Right-click a clip to pin it to Work, Personal or Ideas. Search with **#work #today**, **#yesterday** or **on:2027-01-01**. Text actions copy a trimmed, uppercase or lowercase version without changing the original.
+**v1.2.0** · New profiles open centered. Drag the header to move the panel. Filter clips by application, or right-click a clip and choose **Pin to named collection**. Find your collection with **+project**.
+
+Right-click a clip to pin it to Work, Personal or Ideas. Search with **#work #today**, **#yesterday** or **on:2027-01-01**. Text actions copy a trimmed, uppercase or lowercase version without changing the original.
 
 ![VECTOR clipboard and installer design preview](docs/Vector-preview.png)
 
@@ -76,6 +78,8 @@ Try `@explorer #video` for Explorer videos or `~clpm` to find “Clipboard Manag
 | **Ctrl + L** · **Esc** | Clear the search or dismiss the panel |
 | **Ctrl + click** · **Ctrl + Space** | Select unpinned rows |
 | **Delete** · **Ctrl + Z** | Remove selected rows · undo the last unpinned deletion within 10 seconds |
+| **Space** or **F3** | Preview a clip outside the search field |
+| **Ctrl + Enter** | Paste selected clips in selection order |
 | **F3** then **Space** | Play a local video using its associated Windows player |
 | **F2** | Open settings |
 | **F5** · **F6** | Sample CPU and RAM · reconnect shortcuts |

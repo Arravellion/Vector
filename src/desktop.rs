@@ -313,6 +313,8 @@ struct App {
     edit: HWND,
     edit_font: HFONT,
     draft: bool,
+    naming: Option<Weak<Payload>>,
+    batch: std::collections::VecDeque<Weak<Payload>>,
     hint: bool,
     scroll: bool,
     deleting: Option<(std::time::Instant, Weak<Payload>)>,
@@ -409,6 +411,8 @@ impl App {
         }
         KillTimer(w, 2);
         self.pending = 0;
+        self.batch = Default::default();
+        KillTimer(w, 15);
         self.target = GetForegroundWindow();
         self.manager_target = shortcut::is_manager(self.target);
         self.file_details.clear();
@@ -432,6 +436,7 @@ impl App {
         self.motion = None;
         let mut enabled: i32 = 0;
         self.animate = self.p.v[23] == 0
+            && GetSystemMetrics(SM_REMOTESESSION) == 0
             && SystemParametersInfoW(
                 SPI_GETCLIENTAREAANIMATION,
                 0,
@@ -487,6 +492,9 @@ impl App {
         PostMessageW(w, AFTER_OPEN, 0, 0);
     }
     unsafe fn act(&mut self, w: HWND, action: u32) {
+        self.action(w, action, None)
+    }
+    unsafe fn action(&mut self, w: HWND, action: u32, custom: Option<Arc<str>>) {
         if self.job.is_some() && matches!(action, 3 | 4 | 5 | 15 | 40..=43) {
             return;
         }
@@ -549,6 +557,7 @@ impl App {
                     }
                     let mut next = self.h.clone();
                     let clip = &mut next.0[i];
+                    clip.custom = custom;
                     if action == 3 {
                         clip.pin = !clip.pin;
                         if !clip.pin {
@@ -757,7 +766,7 @@ impl App {
             InvalidateRect(w, nil(), 0);
             return;
         }
-        if m == WM_CHAR && (IsWindowVisible(w) == 0 || k == 32 && down(VK_CONTROL)) {
+        if m == WM_CHAR && (IsWindowVisible(w) == 0 || k == 32 && self.edit.is_null()) {
             return;
         }
         if m == WM_CHAR
@@ -897,7 +906,14 @@ impl App {
             return;
         }
         if self.preview && m == WM_KEYDOWN && k == VK_SPACE as usize && l & (1 << 30) == 0 {
-            if self.p.v[22] != 0 {
+            if self.p.v[22] != 0
+                || !self
+                    .list()
+                    .get(self.pos)
+                    .is_some_and(|&i| self.h.0[i].video())
+            {
+                self.preview = false;
+                InvalidateRect(w, nil(), 0);
                 return;
             }
             if let Some(path) = self
@@ -945,7 +961,7 @@ impl App {
             if m != WM_TIMER || k == 3 {
                 self.hover(w, Hit::None);
                 self.pointer.pressed = Hit::None;
-                if GetCapture() == w {
+                if MOVING.get().is_none() && GetCapture() == w {
                     ReleaseCapture();
                 }
             }
@@ -1122,15 +1138,54 @@ impl App {
                     _ => return,
                 }
             }
+            // The batch timer is one-shot. It must not outlive the paste target.
+            WM_TIMER if k == 15 => {
+                KillTimer(w, 15);
+                let mut queue = std::mem::take(&mut self.batch);
+                if GetForegroundWindow() != self.target
+                    || self.own != GetClipboardSequenceNumber()
+                    || self.privacy
+                    || IsWindowVisible(w) != 0
+                    || [VK_ESCAPE, VK_LWIN, VK_RWIN, VK_CONTROL, VK_SHIFT, VK_MENU]
+                        .into_iter()
+                        .any(|v| down(v))
+                {
+                    return;
+                }
+                let Some(key) = queue.pop_front() else { return };
+                let Some(clip) = self
+                    .h
+                    .0
+                    .iter()
+                    .find(|c| key.as_ptr() == Arc::as_ptr(&c.data))
+                else {
+                    return;
+                };
+                if !write(w, clip) {
+                    return;
+                }
+                self.own = GetClipboardSequenceNumber();
+                if self.target == GetForegroundWindow()
+                    && send_paste()
+                    && !queue.is_empty()
+                    && SetTimer(w, 15, 300, None) != 0
+                {
+                    self.batch = queue;
+                }
+                return;
+            }
             WM_TIMER if k == 2 => {
                 if self.pending == 0 {
+                    KillTimer(w, 2);
                     return;
                 }
                 self.pending -= 1;
                 if self.pending > 0
-                    && [VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN, 86]
-                        .into_iter()
-                        .any(|v| down(v))
+                    && [
+                        VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN, VK_RETURN, 86,
+                    ]
+                    .into_iter()
+                    .any(|v| down(v))
                 {
                     return;
                 }
@@ -1138,11 +1193,15 @@ impl App {
                 let expired = self.pending == 0;
                 self.pending = 0;
                 if expired
+                    || down(VK_ESCAPE)
                     || GetForegroundWindow() != self.target
                     || self.own != GetClipboardSequenceNumber()
                     || !send_paste()
                 {
-                    self.status = self.p.tr("Press Ctrl+V", "Gunakan Ctrl+V")
+                    self.status = self.p.tr("Press Ctrl+V", "Gunakan Ctrl+V");
+                    self.batch.clear();
+                } else if !self.batch.is_empty() && SetTimer(w, 15, 300, None) == 0 {
+                    self.batch.clear();
                 }
                 return;
             }
@@ -1188,7 +1247,7 @@ impl App {
                     VK_END => self.pos = self.list().len(),
                     VK_ESCAPE => self.act(w, 8),
                     VK_TAB => self.act(w, 7),
-                    VK_F3 if l & (1 << 30) == 0 => {
+                    VK_F3 | VK_SPACE if l & (1 << 30) == 0 => {
                         if let Some(&i) = self.list().get(self.pos) {
                             let c = &self.h.0[i];
                             self.preview = !(c.private && self.p.v[6] == 0
@@ -1217,6 +1276,11 @@ impl App {
                         && l & (1 << 30) == 0 =>
                     {
                         self.act(w, 10)
+                    }
+                    VK_RETURN if down(VK_CONTROL) && !self.selection.keys.is_empty() => {
+                        if l & (1 << 30) == 0 {
+                            self.start_batch(w)
+                        }
                     }
                     VK_RETURN => self.act(w, 1),
                     VK_DELETE if l & (1 << 30) == 0 => self.act(w, 5),
@@ -1349,109 +1413,10 @@ unsafe fn clear_fade(w: HWND) {
         InvalidateRect(w, nil(), 0);
     }
 }
-// Coalesce high-rate pointer input without a running idle timer.
-#[derive(Clone, Copy)]
-struct PanelMove {
-    anchor: (i32, i32),
-    origin: (i32, i32),
-    pending: bool,
-}
+// HTCAPTION lets Windows own the move loop and compositor cadence.
 thread_local! {
- static MOVING:std::cell::Cell<Option<PanelMove>>=const{std::cell::Cell::new(None)};
+ static MOVING:std::cell::Cell<Option<(i32,i32)>>=const{std::cell::Cell::new(None)};
  static LISTENER_RETRIES:std::cell::Cell<u8>=const{std::cell::Cell::new(0)};
-}
-unsafe fn move_frame(w: HWND, drag: PanelMove) {
-    let mut p = zeroed();
-    let mut r = zeroed();
-    if GetCursorPos(&mut p) == 0 || GetWindowRect(w, &mut r) == 0 {
-        return;
-    }
-    let mut info: MONITORINFO = zeroed();
-    info.cbSize = size_of::<MONITORINFO>() as _;
-    if GetMonitorInfoW(MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST), &mut info) == 0 {
-        return;
-    }
-    let area = info.rcWork;
-    let x = (p.x - drag.anchor.0)
-        .min(area.right - (r.right - r.left))
-        .max(area.left);
-    let y = (p.y - drag.anchor.1)
-        .min(area.bottom - (r.bottom - r.top))
-        .max(area.top);
-    if (x, y) != (r.left, r.top) {
-        SetWindowPos(
-            w,
-            nil(),
-            x,
-            y,
-            0,
-            0,
-            SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOSIZE | SWP_NOSENDCHANGING,
-        );
-    }
-}
-unsafe fn move_event(w: HWND, m: u32, k: usize) -> bool {
-    if m == WM_NCLBUTTONDOWN && k == HTCAPTION as usize && MOVING.get().is_none() {
-        let mut p = zeroed();
-        let mut r = zeroed();
-        if GetCursorPos(&mut p) == 0 || GetWindowRect(w, &mut r) == 0 {
-            return false;
-        }
-        SetCapture(w);
-        if GetCapture() != w {
-            return false;
-        }
-        SendMessageW(w, WM_ENTERSIZEMOVE, 0, 0);
-        MOVING.set(Some(PanelMove {
-            anchor: (p.x - r.left, p.y - r.top),
-            origin: (r.left, r.top),
-            pending: false,
-        }));
-        return true;
-    }
-    let Some(mut drag) = MOVING.get() else {
-        return m == WM_TIMER && k == 15;
-    };
-    match m {
-        WM_MOUSEMOVE => {
-            if !drag.pending {
-                drag.pending = SetTimer(w, 15, 16, None) != 0;
-                MOVING.set(Some(drag));
-                if !drag.pending {
-                    move_frame(w, drag)
-                }
-            }
-            true
-        }
-        WM_TIMER if k == 15 => {
-            KillTimer(w, 15);
-            drag.pending = false;
-            MOVING.set(Some(drag));
-            move_frame(w, drag);
-            true
-        }
-        WM_LBUTTONUP | WM_CAPTURECHANGED | WM_CANCELMODE | WM_DESTROY | WM_SHOWWINDOW
-            if m != WM_SHOWWINDOW || k == 0 =>
-        {
-            MOVING.set(None);
-            KillTimer(w, 15);
-            if m == WM_LBUTTONUP {
-                move_frame(w, drag)
-            }
-            if GetCapture() == w {
-                ReleaseCapture();
-            }
-            let mut r = zeroed();
-            if !matches!(m, WM_DESTROY | WM_SHOWWINDOW)
-                && GetWindowRect(w, &mut r) != 0
-                && (r.left, r.top) != drag.origin
-            {
-                SendMessageW(w, WM_EXITSIZEMOVE, 0, 0);
-            }
-            m == WM_LBUTTONUP
-        }
-        _ => false,
-    }
 }
 unsafe fn reconnect_listener(w: HWND) {
     KillTimer(w, 16);
@@ -1463,11 +1428,6 @@ unsafe fn reconnect_listener(w: HWND) {
     }
 }
 unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
-    if (m == WM_NCLBUTTONDOWN || MOVING.get().is_some() || (m == WM_TIMER && k == 15))
-        && move_event(w, m, k)
-    {
-        return 0;
-    }
     match m {
         WM_DROPFILES => {
             let h = k as HDROP;
@@ -1513,6 +1473,7 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
             }
             return 0;
         }
+        WM_MEASUREITEM | WM_DRAWITEM if k == 0 && l != 0 && draw_popup(w, m, l) => return 1,
         WM_CONTEXTMENU | FILTER_MENU => {
             popup(w, m == FILTER_MENU, l);
             return 0;
@@ -1528,7 +1489,29 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
             SetCursor(LoadCursorW(nil(), IDC_SIZEALL));
             return 1;
         }
-        WM_SETCURSOR if (l as u16) == HTCLIENT as u16 => return 1,
+        WM_SETCURSOR if (l as u16) == HTCLIENT as u16 && k == w as usize => {
+            let mut point = zeroed();
+            GetCursorPos(&mut point);
+            ScreenToClient(w, &mut point);
+            let d = client_scale(w);
+            let hit = STATE.with(|s| {
+                s.try_borrow()
+                    .ok()
+                    .filter(|a| !a.preview && !a.privacy && !a.draft)
+                    .map_or(Hit::None, |a| {
+                        a.viewport().hit(units(point.x, d), units(point.y, d))
+                    })
+            });
+            SetCursor(LoadCursorW(
+                nil(),
+                match hit {
+                    Hit::Search => IDC_IBEAM,
+                    h if h.clickable() => IDC_HAND,
+                    _ => IDC_ARROW,
+                },
+            ));
+            return 1;
+        }
         WM_NCHITTEST => {
             let mut p = POINT {
                 x: l as i16 as i32,
@@ -1536,7 +1519,12 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
             };
             ScreenToClient(w, &mut p);
             let dpi = client_scale(w);
-            if Hit::Drag.area(0).has(units(p.x, dpi), units(p.y, dpi)) {
+            if Hit::Drag.area(0).has(units(p.x, dpi), units(p.y, dpi))
+                && STATE.with(|s| {
+                    s.try_borrow()
+                        .is_ok_and(|a| !a.preview && !a.privacy && !a.draft)
+                })
+            {
                 return HTCAPTION as isize;
             }
             return HTCLIENT as isize;
@@ -1573,6 +1561,8 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
             return 1;
         }
         WM_ENTERSIZEMOVE => {
+            let mut rect = zeroed();
+            GetWindowRect(w, &mut rect);
             for id in [4, 6, 7] {
                 KillTimer(w, id);
             }
@@ -1584,12 +1574,20 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
                     a.defer_thumbs = false;
                 }
             });
+            InvalidateRect(w, nil(), 0);
+            UpdateWindow(w);
+            MOVING.set(Some((rect.left, rect.top)));
         }
         WM_EXITSIZEMOVE => {
+            let origin = MOVING.take();
             let mut r = zeroed();
             GetWindowRect(w, &mut r);
             STATE.with(|s| {
                 if let Ok(mut a) = s.try_borrow_mut() {
+                    a.schedule_info(w);
+                    if origin.is_none() || origin == Some((r.left, r.top)) {
+                        return;
+                    }
                     a.p.x = r.left;
                     a.p.y = r.top;
                     a.p.placed = true;
@@ -1632,6 +1630,7 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
         }
         WM_PAINT => paint(w),
         WM_SHOWWINDOW if k == 0 => {
+            MOVING.set(None);
             for timer in [4, 5, 6, 7, 8, 9, 12, 13] {
                 KillTimer(w, timer);
             }
@@ -1863,7 +1862,7 @@ pub unsafe fn run() {
         .and_then(|b| Prefs::parse(&b))
         .unwrap_or_else(|| {
             let mut p = Prefs::default();
-            p.v[18] = 3;
+            p.v[18] = CENTERED;
             p.v[5] = 1;
             p
         });
@@ -2121,6 +2120,16 @@ fn panel_toggle_windows() {
             a.search.valid = false;
         });
         SendMessageW(w, WM_HOTKEY, 1, 0);
+        SendMessageW(w, WM_KEYDOWN, VK_SPACE as usize, 1);
+        STATE.with(|s| assert!(s.borrow().preview));
+        SendMessageW(w, WM_KEYDOWN, VK_SPACE as usize, 1);
+        STATE.with(|s| assert!(!s.borrow().preview));
+        SendMessageW(w, WM_ENTERSIZEMOVE, 0, 0);
+        assert!(MOVING.get().is_some());
+        InvalidateRect(w, nil(), 0);
+        UpdateWindow(w);
+        SendMessageW(w, WM_EXITSIZEMOVE, 0, 0);
+        assert!(MOVING.get().is_none());
         SendMessageW(w, WM_CHAR, 65, 1);
         let e = STATE.with(|s| s.borrow().edit);
         assert!(!e.is_null());

@@ -22,7 +22,7 @@ unsafe extern "system" fn edit_proc(
                 SendMessageW(e, EM_SETSEL, 0, -1);
                 return 0;
             }
-            if key == VK_ESCAPE || key == VK_RETURN && (draft == 0 || down(VK_CONTROL)) {
+            if key == VK_ESCAPE || key == VK_RETURN && (draft != 1 || down(VK_CONTROL)) {
                 PostMessageW(w, EDIT_DONE, key as usize, 0);
                 return 0;
             }
@@ -45,7 +45,7 @@ unsafe extern "system" fn edit_proc(
         }
         WM_CHAR
             if matches!(k, 1 | 9 | 27)
-                || (k == 13 || k == 10) && (draft == 0 || down(VK_CONTROL)) =>
+                || (k == 13 || k == 10) && (draft != 1 || down(VK_CONTROL)) =>
         {
             return 0
         }
@@ -74,6 +74,7 @@ impl App {
                 self.edit_font = nil();
             }
             self.draft = false;
+            self.naming = None;
             InvalidateRect(w, nil(), 0);
         }
     }
@@ -91,23 +92,29 @@ impl App {
                 return;
             };
             let c = &self.h.0[i];
-            if c.format != 13 || c.private && self.p.v[6] == 0 {
-                return;
+            if self.naming.is_some() {
+                c.custom.as_deref().unwrap_or("").encode_utf16().collect()
+            } else {
+                if c.format != 13 || c.private && self.p.v[6] == 0 {
+                    return;
+                }
+                let Some(text) = c.data.read(|b| {
+                    b.chunks_exact(2)
+                        .map(|u| u16::from_le_bytes([u[0], u[1]]))
+                        .collect::<Vec<_>>()
+                }) else {
+                    return;
+                };
+                text
             }
-            let Some(text) = c.data.read(|b| {
-                b.chunks_exact(2)
-                    .map(|u| u16::from_le_bytes([u[0], u[1]]))
-                    .collect::<Vec<_>>()
-            }) else {
-                return;
-            };
-            text
         } else {
             self.query.clone()
         };
         text.push(0);
         let scale = client_scale(w);
-        let (x, y, width, height, style) = if draft {
+        let (x, y, width, height, style) = if self.naming.is_some() {
+            (26, 90, 360, 26, ES_AUTOHSCROLL as u32)
+        } else if draft {
             (
                 24,
                 80,
@@ -135,7 +142,17 @@ impl App {
         if e.is_null() {
             return;
         }
-        if SetWindowSubclass(e, Some(edit_proc), 1, draft as usize) == 0 {
+        if SetWindowSubclass(
+            e,
+            Some(edit_proc),
+            1,
+            if self.naming.is_some() {
+                2
+            } else {
+                draft as usize
+            },
+        ) == 0
+        {
             DestroyWindow(e);
             return;
         }
@@ -145,7 +162,18 @@ impl App {
         self.edit_font = font(dc, 16, scale);
         ReleaseDC(w, dc);
         SendMessageW(e, WM_SETFONT, self.edit_font as usize, 0);
-        SendMessageW(e, EM_SETLIMITTEXT, if draft { 65536 } else { 96 }, 0);
+        SendMessageW(
+            e,
+            EM_SETLIMITTEXT,
+            if self.naming.is_some() {
+                24
+            } else if draft {
+                65536
+            } else {
+                96
+            },
+            0,
+        );
         if !draft {
             SendMessageW(
                 e,
@@ -169,10 +197,27 @@ impl App {
         if self.edit.is_null() {
             return;
         }
+        let naming = self.naming.take();
         let draft = self.draft;
         let text = self.read_edit();
         self.end_edit(w);
         if key == VK_ESCAPE {
+            return;
+        }
+        if let Some(key) = naming {
+            if let (Some(pos), Some(name)) = (
+                self.list()
+                    .iter()
+                    .position(|&i| Arc::as_ptr(&self.h.0[i].data) == key.as_ptr()),
+                collection_name(&String::from_utf16_lossy(&text)),
+            ) {
+                self.pos = pos;
+                self.action(w, 40, Some(name.into()));
+            } else {
+                self.status = self
+                    .p
+                    .tr("Invalid name or clip", "Nama atau item tidak valid");
+            }
             return;
         }
         if !draft {
@@ -271,6 +316,16 @@ impl App {
                     self.clamp();
                 }
             }
+            47 => {
+                if let Some(&i) = self.list().get(self.pos) {
+                    self.naming = Some(Arc::downgrade(&self.h.0[i].data));
+                    self.begin_edit(w, true);
+                    if self.edit.is_null() {
+                        self.naming = None;
+                    }
+                }
+            }
+            48 => self.start_batch(w),
             17 => self.remove_selection(w, None),
             18 => self.undo_removal(w),
             1..=5 | 10 | 40..=43 => self.act(w, id as u32),
@@ -338,7 +393,13 @@ unsafe fn popup(w: HWND, filter: bool, l: isize) {
     if menu.is_null() {
         return;
     }
+    let mut filters = Vec::<String>::new();
     let mut selected = None;
+    let bg = CreateSolidBrush(color(ACTIVE));
+    let mut info: MENUINFO = zeroed();
+    info.cbSize = size_of::<MENUINFO>() as _;
+    info.fMask = MIM_BACKGROUND | MIM_APPLYTOSUBMENUS;
+    info.hbrBack = bg;
     let mut ready = false;
     STATE.with(|s| {
         let Ok(mut a) = s.try_borrow_mut() else {
@@ -349,7 +410,7 @@ unsafe fn popup(w: HWND, filter: bool, l: isize) {
         }
         a.end_edit(w);
         let add = |id: usize, t: &str| {
-            AppendMenuW(menu, MF_STRING, id, wide(t).as_ptr());
+            menu_label(menu, 0, id, t);
         };
         let p = a.p.clone();
         if filter {
@@ -373,6 +434,43 @@ unsafe fn popup(w: HWND, filter: bool, l: isize) {
             .enumerate()
             {
                 add(20 + j, t)
+            }
+            for by_app in [false, true] {
+                let mut entries = std::collections::BTreeSet::new();
+                for clip in &a.h.0 {
+                    if clip.private && p.v[6] == 0 {
+                        continue;
+                    }
+                    if let Some(name) = if by_app { &clip.source } else { &clip.custom } {
+                        entries.insert(name.as_ref());
+                    }
+                }
+                if entries.is_empty() {
+                    continue;
+                }
+                let sub = CreatePopupMenu();
+                if sub.is_null() {
+                    continue;
+                }
+                for name in entries {
+                    let tag = if by_app {
+                        format!("@={}", name.replace(' ', "_"))
+                    } else {
+                        format!("+={name}")
+                    };
+                    menu_label(sub, 0, 100 + filters.len(), name);
+                    filters.push(tag);
+                }
+                menu_label(
+                    menu,
+                    MF_POPUP,
+                    sub as usize,
+                    if by_app {
+                        p.tr("Applications", "Aplikasi")
+                    } else {
+                        p.tr("Collections", "Koleksi")
+                    },
+                );
             }
         } else {
             if l != -1 {
@@ -410,7 +508,11 @@ unsafe fn popup(w: HWND, filter: bool, l: isize) {
                 add(46, p.tr("Copy lowercase", "Salin huruf kecil"));
             }
             add(3, if c.pin { "Unpin" } else { "Pin" });
-            if c.collection != 0 {
+            add(
+                47,
+                p.tr("Pin to named collection…", "Pin ke koleksi kustom…"),
+            );
+            if c.collection != 0 || c.custom.is_some() {
                 add(40, p.tr("Remove from collection", "Keluarkan dari koleksi"))
             }
             for (group, label) in [
@@ -437,6 +539,13 @@ unsafe fn popup(w: HWND, filter: bool, l: isize) {
                 add(16, p.tr("Filter by app", "Filter aplikasi"));
             }
             if !a.selection.keys.is_empty() {
+                add(
+                    48,
+                    p.tr(
+                        "Paste in order    Ctrl+Enter",
+                        "Tempel berurutan    Ctrl+Enter",
+                    ),
+                );
                 add(17, p.tr("Delete selection", "Hapus pilihan"));
             }
             if !a.selection.undo.is_empty() {
@@ -449,6 +558,7 @@ unsafe fn popup(w: HWND, filter: bool, l: isize) {
         }
         ready = true;
     });
+    SetMenuInfo(menu, &info);
     let id = if ready {
         TrackPopupMenu(
             menu,
@@ -463,6 +573,14 @@ unsafe fn popup(w: HWND, filter: bool, l: isize) {
         0
     };
     DestroyMenu(menu);
+    DeleteObject(bg);
+    LABELS.with(|v| *v.borrow_mut() = Vec::new());
+    let mut cursor = zeroed();
+    if GetCursorPos(&mut cursor) != 0 && WindowFromPoint(cursor) == w {
+        let packed = ((cursor.x as u16 as u32) | ((cursor.y as u16 as u32) << 16)) as isize;
+        let hit = SendMessageW(w, WM_NCHITTEST, 0, packed);
+        SendMessageW(w, WM_SETCURSOR, w as usize, hit);
+    }
     if id > 0 {
         STATE.with(|s| {
             if let Ok(mut a) = s.try_borrow_mut() {
@@ -479,8 +597,99 @@ unsafe fn popup(w: HWND, filter: bool, l: isize) {
                     };
                     a.pos = pos;
                 }
-                a.choose_action(w, id as usize);
+                if let Some(tag) = filters.get((id as usize).wrapping_sub(100)) {
+                    a.query = tag.encode_utf16().collect();
+                    a.pos = 0;
+                    a.clamp();
+                    a.begin_edit(w, false);
+                } else {
+                    a.choose_action(w, id as usize);
+                }
+                InvalidateRect(w, nil(), 0);
             }
         })
     }
+}
+
+// The popup owns labels only for the duration of TrackPopupMenu's nested loop.
+thread_local! {static LABELS:RefCell<Vec<Vec<u16>>>=const{RefCell::new(Vec::new())};}
+unsafe fn menu_label(menu: HMENU, flags: u32, id: usize, text: &str) {
+    let n = LABELS.with(|slot| {
+        let mut labels = slot.borrow_mut();
+        labels.push(wide(text));
+        labels.len()
+    });
+    AppendMenuW(menu, flags | MF_OWNERDRAW, id, n as *const u16);
+}
+unsafe fn draw_popup(w: HWND, m: u32, l: isize) -> bool {
+    use windows_sys::Win32::UI::Controls::{
+        DRAWITEMSTRUCT, MEASUREITEMSTRUCT, ODS_SELECTED, ODT_MENU,
+    };
+    let d = client_scale(w);
+    if m == WM_MEASUREITEM {
+        let item = &mut *(l as *mut MEASUREITEMSTRUCT);
+        if item.CtlType != ODT_MENU {
+            return false;
+        }
+        item.itemWidth = px(238, d) as u32;
+        item.itemHeight = px(29, d) as u32;
+        return true;
+    }
+    let item = &*(l as *const DRAWITEMSTRUCT);
+    if item.CtlType != ODT_MENU {
+        return false;
+    }
+    LABELS.with(|slot| {
+        let rows = slot.borrow();
+        let Some(s) = rows.get(item.itemData.wrapping_sub(1)) else {
+            return false;
+        };
+        let dc = item.hDC;
+        let mut r = item.rcItem;
+        let saved = SaveDC(dc);
+        if saved == 0 {
+            return false;
+        }
+        let hot = item.itemState & ODS_SELECTED != 0;
+        let brush = GetStockObject(DC_BRUSH);
+        SetDCBrushColor(dc, color(if hot { EDGE } else { ACTIVE }));
+        FillRect(dc, &r, brush);
+        if hot {
+            let mut mark = r;
+            mark.right = mark.left + px(3, d);
+            SetDCBrushColor(dc, color(ACCENT));
+            FillRect(dc, &mark, brush);
+        }
+        r.left += px(14, d);
+        r.right -= px(20, d);
+        let f = CreateFontW(
+            -px(14, d),
+            0,
+            0,
+            0,
+            400,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            5,
+            0,
+            w!("Segoe UI"),
+        );
+        SelectObject(dc, f);
+        SetTextColor(dc, color(if hot { ACCENT } else { WHITE }));
+        SetBkMode(dc, TRANSPARENT as i32);
+        DrawTextW(
+            dc,
+            s.as_ptr(),
+            -1,
+            &mut r,
+            DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS,
+        );
+        RestoreDC(dc, saved);
+        DeleteObject(f);
+        true
+    })
 }

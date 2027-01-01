@@ -86,7 +86,8 @@ impl Payload {
         let length = header.len() + data.len();
         let sample = Self::sample_parts(header, &data);
         #[cfg(windows)]
-        if length >= 256 * 1024 {
+        // Unmap medium-sized clipboard buffers too when no view is active.
+        if length >= 64 * 1024 {
             if let Some(section) = mapped::Section::new(header, &data) {
                 return Self {
                     bytes: Vec::new(),

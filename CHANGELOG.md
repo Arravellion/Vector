@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.0
+
+- Restore native Windows dragging, reuse the panel image during movement and center new profiles.
+- Align the VECTOR header and empty state, show the history count and sharpen the logo, switches, keycaps and thumbnails.
+- Fix the Filter cursor and draw dark menus with application and collection filters.
+- Add ordered multi-paste, Space preview and named collections. Older versions cannot read pin archives with custom names.
+- Reduce resident clipboard buffers and refresh the setup theme and high-DPI logo.
+
 ## 1.1.0
 
 - Coalesce panel movement, scale thumbnails to the display and track peak CPU over one-second intervals.

@@ -58,6 +58,7 @@ fn bitmap_clip(b: &[u8], cap: usize, previous: Option<&Clip>) -> Option<Clip> {
         private: false,
         source: None,
         collection: 0,
+        custom: None,
     })
 }
 fn png_reader(b: &[u8], cap: usize) -> Option<png::Reader<std::io::Cursor<&[u8]>>> {
@@ -117,6 +118,7 @@ fn png_clip(mut bytes: Vec<u8>, cap: usize) -> Option<Clip> {
         private: false,
         source: None,
         collection: 0,
+        custom: None,
         pin: false,
     })
 }

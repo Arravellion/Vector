@@ -91,6 +91,9 @@ impl App {
             }
             _ => {}
         }
+        if MOVING.get().is_some() {
+            return;
+        }
         let dpi = client_scale(w);
         let x = units(l as i16 as i32, dpi);
         let y = units((l >> 16) as i16 as i32, dpi);

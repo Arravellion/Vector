@@ -1,3 +1,4 @@
+const CENTERED: usize = 2;
 const MB: usize = 1024 * 1024;
 const SHORTCUTS: [&str; 4] = [
     "Ctrl + Alt + V",
@@ -89,7 +90,7 @@ impl Prefs {
         let (w, h) = size;
         let (x, y) = match self.v[18] {
             0 if self.placed => (self.x, self.y),
-            2 => (l + (r - l - w) / 2, t + (b - t - h) / 2),
+            CENTERED => (l + (r - l - w) / 2, t + (b - t - h) / 2),
             _ => (mouse.0 - 42, mouse.1 - 24),
         };
         (x.min(r - w).max(l), y.min(b - h).max(t))

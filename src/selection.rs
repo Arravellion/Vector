@@ -71,3 +71,78 @@ fn selection_tracks_reordering_and_preserves_pins() {
     assert!(!s.restore(&mut h, &Prefs::default()));
     assert_eq!(h.0.len(), 3);
 }
+
+fn collection_name(input: &str) -> Option<String> {
+    let name = input.trim().to_ascii_lowercase();
+    ((1..=24).contains(&name.len())
+        && name
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-'))
+    .then_some(name)
+}
+impl Selection {
+    fn ordered<'a>(&self, h: &'a History, mask: bool) -> Option<Vec<&'a Clip>> {
+        self.keys
+            .iter()
+            .map(|key| {
+                h.0.iter().find(|c| {
+                    key.as_ptr() == Arc::as_ptr(&c.data) && !c.pin && !(mask && c.private)
+                })
+            })
+            .collect()
+    }
+}
+
+#[test]
+fn ordered_paste_follows_click_order_and_excludes_masked() {
+    let mut h = History::default();
+    for x in 65..68 {
+        h.add(Clip::new(13, vec![x, 0, 0, 0]).unwrap());
+    }
+    let mut sel = Selection::default();
+    sel.toggle(&h.0[2]);
+    sel.toggle(&h.0[0]);
+    h.0.swap(0, 1);
+    let labels = sel
+        .ordered(&h, true)
+        .unwrap()
+        .into_iter()
+        .map(|c| &*c.label)
+        .collect::<Vec<_>>();
+    assert_eq!(labels, ["A", "C"]);
+    h.0[1].private = true;
+    assert!(sel.ordered(&h, true).is_none());
+    h.0.remove(1);
+    assert!(sel.ordered(&h, false).is_none());
+}
+
+#[test]
+fn named_pin_survives_save_and_duplicate() {
+    assert!(collection_name("two words").is_none());
+    assert!(collection_name(&"x".repeat(25)).is_none());
+    let mut c = Clip::new(13, vec![65, 0, 0, 0]).unwrap();
+    c.pin = true;
+    c.custom = Some(collection_name("  Lab_9 ").unwrap().into());
+    let mut h = History::default();
+    h.add(c);
+    let b = h.encode().unwrap();
+    assert!(b.starts_with(b"VCP3"));
+    for n in 5..b.len() {
+        assert!(History::decode(&b[..n]).is_none())
+    }
+    let mut h = History::decode(&b).unwrap();
+    h.add(Clip::new(13, vec![65, 0, 0, 0]).unwrap());
+    assert_eq!(h.0[0].custom.as_deref(), Some("lab_9"));
+    h.0[0].source = Some("lab editor".into());
+    let mut search = SearchCache::default();
+    for (q, n) in [
+        ("+lab", 1),
+        ("+=lab", 0),
+        ("+=lab_9", 1),
+        ("@=lab", 0),
+        ("@=lab_editor", 1),
+    ] {
+        search.refresh(&h, &q.encode_utf16().collect::<Vec<_>>(), false, false);
+        assert_eq!(search.result.len(), n);
+    }
+}

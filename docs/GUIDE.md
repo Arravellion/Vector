@@ -69,7 +69,7 @@ Test with Notepad, Task Manager, Argus, then Notepad again. Switch directly betw
 
 ## Position and settings
 
-Drag the VECTOR area or the empty space between the logo and Pause. After releasing, the panel saves its position and uses Terakhir (Last position) mode. Press F2 or click Settings, then Tampilan (Display), to choose Dekat kursor (Near cursor) or Tengah layar (Center screen). Reset position places the panel in the center of the active monitor. If a monitor is disconnected, the position is limited to the available work area. The panel follows the selected size and monitor DPI.
+New profiles open centered on the active monitor. Upgrading keeps the saved position mode. Choose F2 → Display → Panel position → Centered to change it. Drag the VECTOR header to reposition the panel. After releasing, the panel saves its position and uses Terakhir (Last position) mode. Press F2 or click Settings, then Tampilan (Display), to choose Dekat kursor (Near cursor) or Tengah layar (Center screen). Reset position places the panel in the center of the active monitor. If a monitor is disconnected, the position is limited to the available work area. The panel follows the selected size and monitor DPI.
 
 Click a row to change an option. Tab or the left and right arrow keys move between categories. ↑ and ↓ select a row, Enter changes an option, and Esc goes back. Settings are saved immediately to %LOCALAPPDATA%\RelayClip\settings.dat.
 
@@ -98,6 +98,12 @@ Click a row to change an option. Tab or the left and right arrow keys move betwe
 | Clear history, then confirm | Delete all regular items, including items outside the search results |
 
 ## Collections and quick actions
+
+- Right-click a clip and choose **Pin to named collection**. Enter a name using 1–24 ASCII letters, digits, underscores or hyphens. Reuse the name to group more pins. Search **+proj** by prefix or **+=project** for an exact match. Names are saved with the encrypted pins. The last removed pin removes the collection. Versions before 1.2 cannot read archives containing custom names.
+- **Filter → Applications** lists sources available in the current session. **Filter → Collections** lists custom names. Both menus hide masked sources and appear only when populated.
+- Press **Space** outside the editor to preview. Press Esc to return. Inside Search, spaces separate search terms.
+- Select unpinned items with Ctrl+click in the desired order. Press **Ctrl+Enter** to request consecutive pastes into the previous window. The next paste waits 300 ms and stops if focus or the clipboard changes. Slow applications may miss items. The last copied item stays on the clipboard. Test with non-sensitive data first.
+
 
 Right-click a row to pin it to Work, Personal or Ideas. Removing a collection keeps the pin. Unpinning removes the collection. Combine **#work**, **#personal** or **#ideas** with **#today**, **#yesterday** or **on:YYYY-MM-DD** in local time. Old pins without dates use their import time. The right-click menu supports plain-text paste and copying trimmed, uppercase or lowercase text.
 

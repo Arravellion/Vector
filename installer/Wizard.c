@@ -18,6 +18,7 @@ static BOOL keyboard;
 #define T(en,id) (lang ? L##id : L##en)
 #define BG RGB(20,22,25)
 #define CARD RGB(32,35,40)
+#define INK RGB(11,12,14)
 #define LINE RGB(56,61,68)
 #define FG RGB(232,237,242)
 #define DIM RGB(174,183,194)
@@ -65,6 +66,7 @@ static void render(HWND w){
     HBITMAP bm=CreateCompatibleBitmap(screen,client.right,client.bottom);
     HGDIOBJ old=SelectObject(d,bm);
     fill(d,client,BG);
+    fill(d,rect(0,0,560,84),INK);
     DrawIconEx(d,px(28),px(23),logo,px(42),px(42),0,NULL,DI_NORMAL);
     LPCWSTR title=removeMode?T("Remove VECTOR","Hapus VECTOR"):
         stage==DONE?T("VECTOR is ready","VECTOR siap digunakan"):
@@ -79,6 +81,7 @@ static void render(HWND w){
     else swprintf(v,240,L"v%.72ls     /     Windows x64",arg[3]);
     text(d,rect(85,46,335,22),v,13,500,DIM,0);
     fill(d,rect(28,84,504,1),LINE);
+    fill(d,rect(0,287,560,70),INK);
     LPCWSTR labels[]={
         T("Open with Win + V","Buka dengan Win + V"),
         T("Start at sign-in","Jalankan saat masuk Windows"),
@@ -189,7 +192,12 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM k,LPARAM l){
     switch(m){
     case WM_PAINT:render(w);return 0;
     case WM_ERASEBKGND:return 1;
-    case WM_DPICHANGED:{RECT *r=(RECT*)l;dpi=HIWORD(k);resize(w,r->left,r->top);break;}
+    case WM_DPICHANGED:{
+        RECT *r=(RECT*)l;dpi=HIWORD(k);
+        HICON next=(HICON)LoadImageW(GetModuleHandleW(NULL),MAKEINTRESOURCEW(101),IMAGE_ICON,px(42),px(42),LR_SHARED);
+        if(next)logo=next;
+        resize(w,r->left,r->top);break;
+    }
     case WM_MOUSEMOVE:{
         TRACKMOUSEEVENT t={sizeof(t),TME_LEAVE,w,0};TrackMouseEvent(&t);
         int h=hit(l);SetCursor(LoadCursorW(NULL,h>=0?IDC_HAND:IDC_ARROW));
@@ -206,6 +214,13 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM k,LPARAM l){
         if((k==VK_SPACE||k==VK_RETURN)&&!(l&(1L<<30)))run(w,focus);
         if(k==VK_ESCAPE)SendMessageW(w,WM_CLOSE,0,0);
         break;
+    case WM_SETCURSOR:
+        if(LOWORD(l)==HTCLIENT){
+            POINT p;GetCursorPos(&p);ScreenToClient(w,&p);
+            SetCursor(LoadCursorW(NULL,hit(MAKELPARAM(p.x,p.y))>=0?IDC_HAND:IDC_ARROW));
+            return TRUE;
+        }
+        return DefWindowProcW(w,m,k,l);
     case WM_CLOSE:if(stage!=BUSY)PostQuitMessage(stage==DONE?0:stage==FAILED?1:2);return 0;
     default:return DefWindowProcW(w,m,k,l);
     }

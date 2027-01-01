@@ -12,7 +12,7 @@ impl App {
         self.deleting = None;
         self.file_details = Vec::new();
         self.search = SearchCache::default();
-        self.query.clear();
+        self.query = Vec::new();
         self.preview = false;
         self.visible_rows = 0;
     }
@@ -90,4 +90,40 @@ unsafe fn drag_out(w: HWND, c: &Clip) -> Option<()> {
     }
     let mut result = 0;
     (SHDoDragDrop(w, raw, nil(), 1, &mut result) >= 0).then_some(())
+}
+
+impl App {
+    unsafe fn start_batch(&mut self, w: HWND) {
+        if self.target.is_null() || self.target == w || self.privacy || self.job.is_some() {
+            return;
+        }
+        let Some(clips) = self.selection.ordered(&self.h, self.p.v[6] == 0) else {
+            self.status = self.p.tr("Check selected clips", "Periksa item pilihan");
+            return;
+        };
+        let Some(first) = clips.first() else { return };
+        if clips.iter().any(|c| {
+            c.paths()
+                .is_some_and(|paths| paths.iter().any(|p| !std::path::Path::new(p).exists()))
+        }) {
+            self.status = self.p.tr("Missing file", "Berkas hilang");
+            return;
+        }
+        if !write(w, first) {
+            self.status = self.p.tr("Clipboard busy", "Clipboard sibuk");
+            return;
+        }
+        self.own = GetClipboardSequenceNumber();
+        self.batch = clips
+            .iter()
+            .skip(1)
+            .map(|c| Arc::downgrade(&c.data))
+            .collect();
+        ShowWindow(w, SW_HIDE);
+        if SetForegroundWindow(self.target) != 0 && SetTimer(w, 2, 20, None) != 0 {
+            self.pending = 30
+        } else {
+            self.batch.clear();
+        }
+    }
 }

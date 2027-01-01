@@ -14,16 +14,13 @@ struct Canvas(
     HGDIOBJ,
     u32,
     RefCell<MiniCache>,
-    HICON,
+    RefCell<Option<Tile>>,
 );
 impl Drop for Canvas {
     fn drop(&mut self) {
         unsafe {
             SelectObject(self.0, self.4);
             DeleteObject(self.3);
-            if !self.7.is_null() {
-                DestroyIcon(self.7);
-            }
             DeleteDC(self.0);
             for f in self.1.get_mut() {
                 if !f.is_null() {
@@ -47,7 +44,24 @@ unsafe fn paint(w: HWND) {
         let Ok(mut buf) = slot.try_borrow_mut() else {
             return;
         };
-        if buf.as_ref().is_none_or(|c| c.5 != dpi) {
+        if MOVING.get().is_some() && STATE.with(|s| s.try_borrow().is_ok_and(|a| !a.privacy)) {
+            if let Some(c) = buf.as_ref().filter(|c| c.5 == dpi) {
+                BitBlt(
+                    dc,
+                    r.left,
+                    r.top,
+                    r.right - r.left,
+                    r.bottom - r.top,
+                    c.0,
+                    r.left,
+                    r.top,
+                    SRCCOPY,
+                );
+                return;
+            }
+        }
+        let fresh = buf.as_ref().is_none_or(|c| c.5 != dpi);
+        if fresh {
             let mem = CreateCompatibleDC(dc);
             if mem.is_null() {
                 return;
@@ -63,7 +77,7 @@ unsafe fn paint(w: HWND) {
                 DeleteDC(mem);
                 return;
             }
-            let n = px(32, dpi);
+
             *buf = Some(Canvas(
                 mem,
                 RefCell::new([nil(); 23]),
@@ -72,17 +86,15 @@ unsafe fn paint(w: HWND) {
                 old,
                 dpi,
                 RefCell::default(),
-                LoadImageW(
-                    GetModuleHandleW(nil()),
-                    101usize as *const u16,
-                    IMAGE_ICON,
-                    n,
-                    n,
-                    0,
-                ),
+                RefCell::default(),
             ));
         }
         let c = buf.as_mut().unwrap();
+        let r = if fresh {
+            c.physical(0, 0, WIDTH, HEIGHT)
+        } else {
+            r
+        };
         c.2 = RECT {
             left: 0,
             right: WIDTH,
@@ -176,7 +188,8 @@ impl Canvas {
             let width = (scale * t.width as f64).max(1.) as i32;
             let height = (scale * t.height as f64).max(1.) as i32;
             let r = self.physical(21 + (48 - width) / 2, y + (60 - height) / 2, width, height);
-            SetStretchBltMode(self.0, COLORONCOLOR);
+            SetStretchBltMode(self.0, HALFTONE);
+            SetBrushOrgEx(self.0, 0, 0, nil());
             StretchDIBits(
                 self.0,
                 r.left,
@@ -247,6 +260,93 @@ impl Canvas {
                     DeleteObject(f);
                 }
             });
+        }
+    }
+}
+
+// Keep only the resolved header until the panel closes. Supersampling buffers
+// belong to the current paint pass, never to the background listener.
+struct Tile(HDC, HBITMAP, HGDIOBJ);
+impl Drop for Tile {
+    fn drop(&mut self) {
+        unsafe {
+            SelectObject(self.0, self.2);
+            DeleteObject(self.1);
+            DeleteDC(self.0);
+        }
+    }
+}
+impl Tile {
+    unsafe fn new(dc: HDC, w: i32, h: i32) -> Option<Self> {
+        let mem = CreateCompatibleDC(dc);
+        if mem.is_null() {
+            return None;
+        }
+        let bmp = CreateCompatibleBitmap(dc, w, h);
+        if bmp.is_null() {
+            DeleteDC(mem);
+            return None;
+        }
+        let old = SelectObject(mem, bmp);
+        if old.is_null() {
+            DeleteObject(bmp);
+            DeleteDC(mem);
+            return None;
+        }
+        Some(Self(mem, bmp, old))
+    }
+    unsafe fn render(dc: HDC, r: RECT, bg: u32, draw: impl FnOnce(HDC, i32, i32)) -> Option<Self> {
+        let (w, h) = (r.right - r.left, r.bottom - r.top);
+        let hi = Self::new(dc, w * 4, h * 4)?;
+        let out = Self::new(dc, w, h)?;
+        SelectObject(hi.0, GetStockObject(DC_BRUSH));
+        SelectObject(hi.0, GetStockObject(NULL_PEN));
+        SetDCBrushColor(hi.0, color(bg));
+        PatBlt(hi.0, 0, 0, 4 * w, 4 * h, PATCOPY);
+        draw(hi.0, 4 * w, 4 * h);
+        SetStretchBltMode(out.0, HALFTONE);
+        SetBrushOrgEx(out.0, 0, 0, nil());
+        (StretchBlt(out.0, 0, 0, w, h, hi.0, 0, 0, 4 * w, 4 * h, SRCCOPY) != 0).then_some(out)
+    }
+    unsafe fn show(&self, dc: HDC, r: RECT) {
+        BitBlt(
+            dc,
+            r.left,
+            r.top,
+            r.right - r.left,
+            r.bottom - r.top,
+            self.0,
+            0,
+            0,
+            SRCCOPY,
+        );
+    }
+}
+impl Canvas {
+    fn control(&self, Area(x, y, w, h): Area, bg: u32, toggle: Option<bool>) {
+        if !self.visible(y, h) {
+            return;
+        }
+        let r = self.physical(x, y, w, h);
+        unsafe {
+            if let Some(tile) = Tile::render(self.0, r, bg, |dc, w, h| {
+                if let Some(on) = toggle {
+                    SetDCBrushColor(dc, color(if on { ACCENT } else { 0x616771 }));
+                    RoundRect(dc, 0, 0, w, h, h, h);
+                    let pad = (h / 9).max(2);
+                    let x = if on { w - h } else { 0 };
+                    SetDCBrushColor(dc, color(WHITE));
+                    Ellipse(dc, x + pad, pad, x + h - pad, h - pad);
+                } else {
+                    let edge = px(4, self.5).max(3);
+                    SetDCBrushColor(dc, color(SUB));
+                    RoundRect(dc, 0, 0, w, h, h / 3, h / 3);
+                    SetDCBrushColor(dc, color(INK));
+                    RoundRect(dc, edge, edge, w - edge, h - edge, h / 4, h / 4);
+                }
+            }) {
+                tile.show(self.0, r)
+            }
         }
     }
 }
