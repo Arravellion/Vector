@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.6.0
+
+- Keep control fades in Light mode. Reuse the drag surface, bound the thumbnail cache to five rows and keep the panel inside the monitor work area.
+- Open More on a row to set a history deadline, expand a date or time template or open a web link. View clip details in Inspector.
+- Use Ctrl+Shift+Enter for plain text or Ctrl+Shift+Q for a manual queue. Reopen VECTOR in the same destination to advance one clip at a time.
+- Keep Favorites in their chosen order when copying a favorite again. Use F2 in Favorites to rename a selected pin.
+- Show release details, cancel an active check or download, retry a failure or skip a version. Improve diagnostics and installer feedback.
+
 ## 1.5.0
 
 - Resolve updates from the current GitHub repository. Show progress, specific errors, release notes and an install action for verified packages. If an older version reports Check failed, run the new setup manually once.

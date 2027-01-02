@@ -1,3 +1,19 @@
+static AVAILABLE: std::sync::Mutex<Option<(String, usize, String)>> = std::sync::Mutex::new(None);
+fn cancelled() -> bool {
+    auxiliary("updates.cancel").is_some_and(|p| p.exists())
+}
+fn discard_package() {
+    for name in [
+        "upgrade.ready",
+        "upgrade.bin",
+        "upgrade.tmp",
+        "upgrade.marker.tmp",
+    ] {
+        if let Some(p) = auxiliary(name) {
+            let _ = fs::remove_file(p);
+        }
+    }
+}
 const UPDATE_PROGRESS: u32 = WM_APP + 23;
 use windows_sys::Win32::Networking::WinInet::*;
 const AUTO_CHECK: u32 = WM_APP + 16;
@@ -117,6 +133,9 @@ unsafe fn request(url: &str, cap: usize, expected: usize) -> Result<Vec<u8>, Upd
     if cap != 0 {
         let mut chunk = [0u8; 32768];
         loop {
+            if expected != 0 && cancelled() {
+                return Err(Cancelled);
+            }
             let mut count = 0;
             if InternetReadFile(
                 request,
@@ -161,12 +180,31 @@ unsafe fn matches_setup(data: &[u8], digest: &str) -> bool {
     ) == 0
         && digest.eq_ignore_ascii_case(&hash.iter().map(|b| format!("{b:02x}")).collect::<String>())
 }
-unsafe fn check_version(auto: bool) -> Result<usize, UpdateError> {
+unsafe fn check_version(auto: bool, manual: bool) -> Result<usize, UpdateError> {
     use UpdateError::*;
     let release = stable_release(&fetch(&release_api(), 256 * 1024, 0)?)?;
     let ver = release.version;
     if !newer_release(&ver) {
         return Ok(1);
+    }
+    use std::io::Write;
+    let _ = writeln!(
+        std::io::stdout().lock(),
+        "release {} {} {}",
+        ver,
+        release.bytes,
+        release.summary
+    );
+    if !manual
+        && auxiliary("updates.skip")
+            .and_then(|p| fs::read_to_string(p).ok())
+            .as_deref()
+            == Some(&ver)
+    {
+        return Ok(5);
+    }
+    if cancelled() {
+        return Err(Cancelled);
     }
     if !auto || !auto_enabled() {
         return Ok(2);
@@ -189,12 +227,20 @@ unsafe fn check_version(auto: bool) -> Result<usize, UpdateError> {
     if !auto_enabled() {
         return Ok(2);
     }
-    stage(&ver, digest, setup).ok_or(Storage)
+    if cancelled() {
+        return Err(Cancelled);
+    }
+    let result = stage(&ver, digest, setup).ok_or(Storage);
+    if result.is_err() {
+        discard_package();
+    }
+    result
 }
 fn worker_result(result: Result<usize, UpdateError>) -> i32 {
     use UpdateError::*;
     match result {
         Ok(n) => n as i32,
+        Err(Cancelled) => 4,
         Err(Network) => 10,
         Err(Timeout) => 11,
         Err(Rate) => 12,
@@ -304,6 +350,14 @@ impl App {
             }
         }
         self.download = None;
+        if let Some(p) = auxiliary("updates.cancel") {
+            let _ = fs::remove_file(p);
+        }
+        if let Ok(mut info) = AVAILABLE.lock() {
+            *info = None;
+        }
+        self.latest = None;
+        self.update_error = 0;
         self.status = if manual {
             self.p.tr("Checking GitHub…", "Memeriksa GitHub…")
         } else {
@@ -316,7 +370,9 @@ impl App {
                 use std::io::BufRead;
                 let result = (|| {
                     let mut child = std::process::Command::new(std::env::current_exe().ok()?)
-                        .arg(if auto {
+                        .arg(if auto && manual {
+                            "--fetch-manual"
+                        } else if auto {
                             "--fetch-release"
                         } else {
                             "--probe-release"
@@ -326,7 +382,22 @@ impl App {
                         .ok()?;
                     if let Some(out) = child.stdout.take() {
                         for line in std::io::BufReader::new(out).lines().map_while(Result::ok) {
-                            if let Ok(n @ 0..=100) = line.parse::<usize>() {
+                            if let Some(msg) = line.strip_prefix("release ") {
+                                let mut fields = msg.splitn(3, ' ');
+                                if let (Some(ver), Some(bytes), Some(summary)) = (
+                                    fields.next(),
+                                    fields.next().and_then(|s| s.parse::<usize>().ok()),
+                                    fields.next(),
+                                ) {
+                                    if newer_release(ver) {
+                                        if let Ok(mut info) = AVAILABLE.lock() {
+                                            *info =
+                                                Some((ver.to_owned(), bytes, summary.to_owned()));
+                                        }
+                                        PostMessageW(dest as HWND, UPDATE_PROGRESS, 101, 0);
+                                    }
+                                }
+                            } else if let Ok(n @ 0..=100) = line.parse::<usize>() {
                                 PostMessageW(dest as HWND, UPDATE_PROGRESS, n, 0);
                             }
                         }
@@ -334,7 +405,15 @@ impl App {
                     Some(child.wait().ok()?.code()? as usize)
                 })()
                 .unwrap_or(0);
-                if matches!(result, 1..=3) && auto {
+                let result = if cancelled() {
+                    if result == 3 {
+                        discard_package();
+                    }
+                    4
+                } else {
+                    result
+                };
+                if matches!(result, 1..=3 | 5) && installed() {
                     if let Some(p) = auxiliary("updates.last") {
                         let _ = fs::write(p, []);
                     }

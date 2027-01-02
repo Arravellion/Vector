@@ -14,7 +14,8 @@ static WCHAR **arg;
 static HICON logo;
 static BOOL repair,winShortcut;
 static HANDLE worker;
-static BOOL keyboard,motion;
+static BOOL keyboard,motion,tracking;
+static int knob[4],initial[4],goal[4];
 static int progress,heat[7],from[7];
 static ULONGLONG started;
 static COLORREF blend(COLORREF a,COLORREF b,int n){
@@ -26,6 +27,7 @@ static void moveHover(HWND w,int next){
     if(next==hover)return;
     hover=next;started=GetTickCount64();
     for(int i=0;i<7;i++)from[i]=heat[i];
+    for(int i=0;i<4;i++)initial[i]=knob[i];
     if(!motion||!SetTimer(w,1,16,NULL)){
         for(int i=0;i<7;i++)heat[i]=i==hover?256:0;
     }
@@ -35,7 +37,7 @@ static void moveHover(HWND w,int next){
 #define VECTOR_KIB 0
 #endif
 #define BG RGB(20,22,25)
-#define CARD RGB(32,35,40)
+#define CARD RGB(28,31,35)
 #define INK RGB(11,12,14)
 #define LINE RGB(56,61,68)
 #define FG RGB(240,242,245)
@@ -77,7 +79,8 @@ static int hit(LPARAM lp){
     for(int i=0;i<7;i++){RECT r=area(i);if(visible(i)&&PtInRect(&r,p))return i;}
     return -1;
 }
-static void toggle(HDC dc,int y,BOOL on,COLORREF bg){
+static void toggle(HDC dc,int y,int level,COLORREF bg){
+    BOOL on=level>=128;
     RECT r=rect(482,y+10,38,19);
     int w=r.right-r.left,h=r.bottom-r.top;
     HDC mem=CreateCompatibleDC(dc);
@@ -93,8 +96,8 @@ static void toggle(HDC dc,int y,BOOL on,COLORREF bg){
     RECT full={0,0,4*w,4*h};
     fill(mem,full,bg);
     SelectObject(mem,GetStockObject(DC_BRUSH));SelectObject(mem,GetStockObject(NULL_PEN));
-    SetDCBrushColor(mem,on?ACCENT:RGB(97,103,113));RoundRect(mem,0,0,4*w,4*h,4*h,4*h);
-    int x=on?4*(w-h):0,pad=4*h/9;
+    SetDCBrushColor(mem,blend(RGB(97,103,113),ACCENT,level));RoundRect(mem,0,0,4*w,4*h,4*h,4*h);
+    int x=MulDiv(4*(w-h),level,256),pad=4*h/9;
     SetDCBrushColor(mem,FG);Ellipse(mem,x+pad,pad,x+4*h-pad,4*h-pad);
     int state=SaveDC(dc);
     SetStretchBltMode(dc,HALFTONE);SetBrushOrgEx(dc,0,0,NULL);
@@ -139,7 +142,7 @@ static void render(HWND w){
         foot=sizeLabel;
     }
     if(!removeMode&&!repair&&*arg[2]&&stage==OPTIONS){
-        text(d,rect(28,85,504,22),T("Improved updates, smoother history and Quick Paste","Pembaruan, animasi riwayat dan Quick Paste"),13,500,DIM,0);
+        text(d,rect(28,85,504,22),T("Smoother panel, manual queue and temporary clips","Panel lebih halus, antrean manual dan item sementara"),13,500,DIM,0);
     }
     if(removeMode){
         labels[0]=T("Delete history, favorites, backups, settings and cache","Hapus riwayat, favorit, cadangan, pengaturan dan cache");
@@ -150,11 +153,17 @@ static void render(HWND w){
         fill(d,rect(28,196,504,4),LINE);
         fill(d,rect(28,196,126*(progress+1),4),ACCENT);
         LPCWSTR steps[]={T("Preparing","Menyiapkan"),T("Copying files","Menyalin berkas"),T("Verifying installation","Memeriksa pemasangan"),T("Saving preferences","Menyimpan pengaturan")};
-        text(d,rect(28,211,504,25),steps[progress],14,400,DIM,0);
+        text(d,rect(28,211,424,25),steps[progress],14,400,DIM,0);
+        WCHAR count[20];swprintf(count,20,L"%d / 4",progress+1);
+        text(d,rect(460,211,72,25),count,14,600,ACCENT,DT_RIGHT);
     }else if(stage==DONE){
         labels[0]=T("Launch VECTOR","Buka VECTOR");
         labels[6]=T("Finish","Selesai");
-        text(d,rect(28,167,500,30),T("F2   Settings       F3   Preview       F5   Diagnostics","F2   Pengaturan       F3   Pratinjau       F5   Diagnostik"),15,500,DIM,0);
+        LPCWSTR tips[]={T("F2   Settings","F2   Setelan"),T("F3   Inspector","F3   Inspektur"),T("F5   Diagnostics","F5   Diagnostik")};
+        for(int i=0;i<3;i++){
+            RECT r=rect(28+i*170,163,164,36);card(d,r,CARD,8);
+            text(d,r,tips[i],13,500,FG,DT_CENTER);
+        }
         if(winShortcut)text(d,rect(28,208,504,28),T("Press Win + V to open history.","Tekan Win + V untuk membuka riwayat."),15,400,DIM,0);
         foot=T("Installation complete","Pemasangan selesai");
     }else if(stage==FAILED){
@@ -164,36 +173,42 @@ static void render(HWND w){
     }
     LPCWSTR icons[]={L"\xE765",L"\xE7E8",L"\xE7F4",L"\xE895"};
     for(int i=0;i<7;i++){
-        if(!visible(i))continue;
-        RECT r=area(i);COLORREF row=pressed==i?RGB(55,61,68):blend(CARD,RGB(48,54,60),heat[i]);
+        RECT clip,part=area(i);if(!visible(i)||!IntersectRect(&clip,&part,&ps.rcPaint))continue;
+        RECT r=area(i);COLORREF row=pressed==i?RGB(55,61,68):blend(CARD,RGB(40,45,51),heat[i]);
         if(i<4){
             int y=108+41*i;
             card(d,r,row,10);
             if(!removeMode) text(d,rect(38,y,32,39),stage==DONE?L"\xE768":icons[i],17,400,FG,DT_CENTER);
             text(d,rect(removeMode?42:80,y,removeMode?430:395,39),labels[i],removeMode?13:15,500,FG,0);
-            BOOL on=(flags&(1<<i))!=0;
-            toggle(d,y,on,row);
+            toggle(d,y,knob[i],row);
         }else if(i==4){
             if(heat[i])card(d,r,blend(INK,CARD,heat[i]),9);
             text(d,rect(440,24,32,30),L"ID",14,650,lang?ACCENT:DIM,DT_CENTER);
             text(d,rect(472,24,12,30),L"/",14,400,DIM,DT_CENTER);
             text(d,rect(484,24,32,30),L"EN",14,650,lang?DIM:ACCENT,DT_CENTER);
         }else{
-            COLORREF c=i==6?blend(ACCENT,RGB(255,149,85),heat[i]):blend(CARD,LINE,heat[i]);
+            COLORREF c=i==6?blend(ACCENT,RGB(255,146,87),heat[i]):blend(CARD,LINE,heat[i]);
             card(d,r,pressed==i?DIM:c,11);
             text(d,r,labels[i],i==4?13:15,600,i==6?BG:FG,DT_CENTER);
         }
         if(keyboard&&i==focus){InflateRect(&r,-px(3),-px(3));DrawFocusRect(d,&r);}
     }
     fill(d,rect(0,286,560,1),LINE);
-    text(d,rect(28,303,24,37),L"\xE77B",16,400,DIM,0);
+    text(d,rect(28,303,24,37),stage==DONE?L"\xE73E":L"\xE77B",16,400,stage==DONE?RGB(98,201,154):DIM,0);
     text(d,rect(57,303,225,37),foot,13,400,DIM,0);
     BitBlt(screen,0,0,client.right,client.bottom,d,0,0,SRCCOPY);
     SelectObject(d,old);DeleteObject(bm);DeleteDC(d);EndPaint(w,&ps);
 }
 static void run(HWND w,int i){
     if(!visible(i))return;
-    if(i<4)flags^=1<<i;
+    if(i<4){
+        flags^=1<<i;
+        started=GetTickCount64();
+        for(int j=0;j<7;j++)from[j]=heat[j];
+        for(int j=0;j<4;j++)initial[j]=knob[j];
+        goal[i]=(flags&(1<<i))?256:0;
+        if(!motion||!SetTimer(w,1,16,NULL))knob[i]=goal[i];
+    }
     if(i==4)lang=!lang;
     if(i==5){PostQuitMessage(stage==FAILED?1:2);return;}
     if(i==6){
@@ -247,14 +262,15 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM k,LPARAM l){
         RECT *r=(RECT*)l;dpi=HIWORD(k);
         HICON next=(HICON)LoadImageW(GetModuleHandleW(NULL),MAKEINTRESOURCEW(101),IMAGE_ICON,px(42),px(42),LR_SHARED);
         if(next)logo=next;
+        SendMessageW(w,WM_SETICON,ICON_SMALL,(LPARAM)LoadImageW(GetModuleHandleW(NULL),MAKEINTRESOURCEW(101),IMAGE_ICON,px(16),px(16),LR_SHARED));
         resize(w,r->left,r->top);break;
     }
     case WM_MOUSEMOVE:{
-        TRACKMOUSEEVENT t={sizeof(t),TME_LEAVE,w,0};TrackMouseEvent(&t);
+        if(!tracking){TRACKMOUSEEVENT t={sizeof(t),TME_LEAVE,w,0};tracking=TrackMouseEvent(&t);}
         int h=hit(l);SetCursor(LoadCursorW(NULL,h>=0?IDC_HAND:IDC_ARROW));
         if(hover==h)return 0;
         moveHover(w,h);break;}
-    case WM_MOUSELEAVE:moveHover(w,-1);break;
+    case WM_MOUSELEAVE:tracking=FALSE;moveHover(w,-1);break;
     case WM_TIMER:{
         if(k!=1)return 0;
         ULONGLONG elapsed=GetTickCount64()-started;
@@ -262,10 +278,13 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM k,LPARAM l){
             int duration=hover==i?100:120;
             int remain=elapsed>=(ULONGLONG)duration?0:256-(int)elapsed*256/duration;
             int dest=hover==i?256:0;
-            heat[i]=dest+(from[i]-dest)*remain*remain*remain/16777216;
+            int old=heat[i],before=i<4?knob[i]:0;
+            heat[i]=dest+MulDiv(from[i]-dest,remain*remain*remain,16777216);
+            if(i<4)knob[i]=goal[i]+MulDiv(initial[i]-goal[i],remain*remain*remain,16777216);
+            if(visible(i)&&(old!=heat[i]||(i<4&&before!=knob[i]))){RECT r=area(i);InvalidateRect(w,&r,FALSE);}
         }
         if(elapsed>=120)KillTimer(w,1);
-        break;}
+        return 0;}
     case WM_APP+37:
         if(stage==BUSY&&k>=1&&k<=3)progress=(int)k;
         break;
@@ -295,6 +314,7 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE prev,PWSTR command,int show){
     (void)prev;(void)command;(void)show;
     int n;arg=CommandLineToArgvW(GetCommandLineW(),&n);if(n!=7)return 1;
     removeMode=_wtoi(arg[5]);int preset=_wtoi(arg[4]);lang=(preset&16)!=0;flags=removeMode?0:preset&15;
+    for(int j=0;j<4;j++)knob[j]=initial[j]=goal[j]=(flags&(1<<j))?256:0;
     repair=!removeMode && !lstrcmpW(arg[2],arg[3]);
     SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&motion,0);
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -310,7 +330,7 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE prev,PWSTR command,int show){
     for(;;){
         if(worker&&WaitForSingleObject(worker,0)==WAIT_OBJECT_0){
             DWORD code=1;GetExitCodeProcess(worker,&code);CloseHandle(worker);worker=NULL;
-            stage=code?FAILED:DONE;if(!code){winShortcut=(flags&1)!=0;flags=1;}
+            stage=code?FAILED:DONE;if(!code){winShortcut=(flags&1)!=0;flags=1;knob[0]=initial[0]=goal[0]=256;}
             EnableMenuItem(GetSystemMenu(w,FALSE),SC_CLOSE,MF_BYCOMMAND|MF_ENABLED);
             focus=6;moveHover(w,-1);InvalidateRect(w,NULL,FALSE);
         }

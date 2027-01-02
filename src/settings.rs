@@ -182,23 +182,17 @@ impl App {
         let t = now();
         let old = self.h.0.len();
         let mut next = None;
+        self.selection
+            .undo
+            .retain(|(_, c)| remaining(c, age, self.p.expire_private, t) != Some(0));
         self.h.0.retain(|c| {
-            if c.pin {
+            let Some(remaining) = remaining(c, age, self.p.expire_private, t) else {
                 return true;
-            }
-            let limit = if c.private && self.p.expire_private {
-                60
-            } else {
-                age
             };
-            if limit == 0 {
-                return true;
-            }
-            let remaining = c.created.saturating_add(limit).saturating_sub(t);
             if remaining == 0 {
                 return false;
             }
-            next = Some(remaining.min(next.unwrap_or(limit)));
+            next = Some(remaining.min(next.unwrap_or(remaining)));
             true
         });
         if self.h.0.len() != old {
@@ -231,7 +225,7 @@ impl App {
         if self.ask != Some(i) && self.ask.is_some() {
             self.option = None;
         }
-        if !matches!(i, 0 | 12..=15 | 18 | 31) {
+        if !matches!(i, 0 | 12..=15 | 18 | 23 | 31) {
             self.option = None;
         }
         if i == 47 {
@@ -288,7 +282,7 @@ impl App {
             return;
         }
         let confirmed = self.ask.take() == Some(i);
-        if matches!(i, 0 | 12..=15 | 18 | 31) && self.option.is_none() {
+        if matches!(i, 0 | 12..=15 | 18 | 23 | 31) && self.option.is_none() {
             let (title, _, _) = rows(self, i);
             let n = if i == 31 { 2 } else { OPTIONS[i] };
             let saved = self.p.clone();
@@ -312,6 +306,7 @@ impl App {
             } else {
                 self.p.v[i]
             };
+            self.transition(w, Effect::Reveal, 0., 1., 100.);
             self.fly = Some(Flyout {
                 kind: PanelMenu::Option(i),
                 groups: vec![(title, items)],
@@ -335,6 +330,7 @@ impl App {
                 return;
             }
             KillTimer(w, 19);
+            self.manual = ManualQueue::default();
             self.private_session = !self.private_session;
             self.h.clear_unpinned();
             self.search.valid = false;
@@ -501,6 +497,11 @@ impl App {
                     self.search.valid = false
                 }
                 21 if n == 1 => self.ram = memory(),
+                23 if n == 1 => {
+                    self.transitions.clear();
+                    self.list_motion = None;
+                    KillTimer(w, 6);
+                }
                 18 | 20 => self.place(w),
                 _ => {}
             }
@@ -510,6 +511,46 @@ impl App {
         }
         let ok = match i {
             46 => open_file(w, RELEASES),
+            33 if self.checking => {
+                let ok = auxiliary("updates.cancel").is_some_and(|p| {
+                    p.parent().is_some_and(|d| fs::create_dir_all(d).is_ok())
+                        && fs::write(p, []).is_ok()
+                });
+                self.status = if ok {
+                    self.p.tr("Cancelling…", "Membatalkan…")
+                } else {
+                    self.p.tr("Cannot cancel", "Gagal membatalkan")
+                };
+                return;
+            }
+            48 => {
+                if self.checking {
+                    return;
+                }
+                let Some((ver, _, _)) = &self.latest else {
+                    self.check_updates(w, true);
+                    return;
+                };
+                if !confirmed {
+                    self.ask = Some(48);
+                    self.status = self.p.tr(
+                        "Skip this version? Click again",
+                        "Lewati versi ini? Klik lagi",
+                    );
+                    return;
+                }
+                let ok = auxiliary("updates.skip").is_some_and(|p| {
+                    p.parent().is_some_and(|d| fs::create_dir_all(d).is_ok())
+                        && fs::write(p, ver).is_ok()
+                });
+                if ok {
+                    discard_package();
+                    self.ready = false;
+                    self.newer = false;
+                    self.latest = None;
+                }
+                ok
+            }
             33 if self.ready && auto_enabled() => {
                 if confirmed {
                     self.restart_update = true;
@@ -541,7 +582,7 @@ impl App {
                 if auto_enabled() {
                     KillTimer(w, 10);
                     self.ready = false;
-                    let _ = fs::remove_file(auxiliary("upgrade.ready").unwrap());
+                    discard_package();
                     fs::write(f, []).is_ok()
                 } else {
                     let ok = fs::remove_file(f).is_ok();

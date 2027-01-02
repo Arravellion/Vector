@@ -317,6 +317,7 @@ struct App {
     edit_font: HFONT,
     draft: bool,
     naming: Option<Weak<Payload>>,
+    manual: ManualQueue,
     batch: std::collections::VecDeque<Weak<Payload>>,
     hint: bool,
     scroll: bool,
@@ -364,6 +365,9 @@ struct App {
     preview: bool,
     motion: Option<(std::time::Instant, i32, i32, i32)>,
     checking: bool,
+    latest: Option<(String, usize, String)>,
+    update_error: usize,
+    retry_update: bool,
     newer: bool,
     auto: bool,
     portable: bool,
@@ -449,7 +453,7 @@ impl App {
         self.batch = Default::default();
         KillTimer(w, 15);
         self.target = GetForegroundWindow();
-        self.manager_target = shortcut::is_manager(self.target);
+        self.manager_target = shortcut::current_manager(self.target);
         self.file_details.clear();
         self.preview = false;
         self.query.clear();
@@ -471,6 +475,7 @@ impl App {
                 }
             }
         }
+        self.queue_focus();
         self.defer_thumbs = self.p.v[22] == 0
             && self
                 .list()
@@ -574,6 +579,21 @@ impl App {
                         return;
                     }
                     if write(w, &self.h.0[i]) {
+                        if self
+                            .manual
+                            .items
+                            .front()
+                            .is_some_and(|k| k.as_ptr() == Arc::as_ptr(&self.h.0[i].data))
+                            && self.target == self.manual.target
+                            && action == 1
+                        {
+                            self.manual.items.pop_front();
+                            if self.manual.items.is_empty() {
+                                self.manual = ManualQueue::default();
+                            }
+                        } else {
+                            self.manual = ManualQueue::default();
+                        }
                         self.own = GetClipboardSequenceNumber();
                         ShowWindow(w, SW_HIDE);
                         if (action == 10 || action == 1 && self.p.v[1] == 0)
@@ -612,12 +632,15 @@ impl App {
                     clip.custom = custom;
                     if action == 3 {
                         clip.pin = !clip.pin;
+                        clip.rank = 0;
+                        clip.until = None;
                         if !clip.pin {
                             clip.alias = None;
                             clip.collection = 0
                         }
                     } else {
                         clip.pin = true;
+                        clip.until = None;
                         clip.collection = (action - 40) as u8;
                     }
                     self.begin_io(w, DiskOp::Save, next);
@@ -657,6 +680,9 @@ impl App {
                 self.timed = false;
                 self.paused = !self.paused;
                 self.p.v[4] = self.paused as usize;
+                if self.paused {
+                    self.manual = ManualQueue::default();
+                }
                 self.store();
                 KillTimer(w, 1);
             }
@@ -750,7 +776,14 @@ impl App {
                 }
             }
         }
+        if m == WM_MOUSEMOVE && MOVING.get().is_some() {
+            return;
+        }
         if m == WM_TIMER && k == 19 {
+            if MOVING.get().is_some() || self.list_motion.is_some() || self.motion.is_some() {
+                SetTimer(w, 19, 750, None);
+                return;
+            }
             KillTimer(w, 19);
             if self.p.remember && !self.private_session && save_session(&self.h).is_none() {
                 let _ = purge_session();
@@ -904,6 +937,10 @@ impl App {
             return;
         }
         if m == WM_TIMER && k == 6 {
+            if MOVING.get().is_some() || IsWindowVisible(w) == 0 {
+                KillTimer(w, 6);
+                return;
+            }
             self.tick_ui(w);
             return;
         }
@@ -1192,7 +1229,9 @@ impl App {
                 return;
             }
             UPDATE_PROGRESS => {
-                if self.checking {
+                if k == 101 {
+                    self.latest = AVAILABLE.lock().ok().and_then(|v| v.clone());
+                } else if self.checking {
                     self.download = Some(k.min(100));
                 }
                 if !self.settings_open || self.page != 4 {
@@ -1201,7 +1240,14 @@ impl App {
             }
             UPDATE_DONE => {
                 self.download = None;
-                if matches!(k, 1..=3) {
+                self.update_error = if matches!(k, 1..=5) { 0 } else { k.max(10) };
+                if l == 0 && matches!(k, 10 | 11 | 13) && !self.retry_update && auto_enabled() {
+                    self.retry_update = true;
+                    SetTimer(w, 10, 900_000, None);
+                } else {
+                    self.retry_update = false;
+                }
+                if matches!(k, 1..=3 | 5) {
                     self.last_checked = Some(now());
                 }
                 self.ready = k == 3 && auto_enabled()
@@ -1214,6 +1260,8 @@ impl App {
                 self.checking = false;
                 self.newer = k == 2;
                 self.status = match k {
+                    4 => self.p.tr("Update cancelled", "Pembaruan dibatalkan"),
+                    5 => self.p.tr("Version skipped", "Versi dilewati"),
                     3 => self.p.tr(
                         "Ready · Reopen VECTOR to update",
                         "Siap · Buka ulang VECTOR untuk update",
@@ -1337,7 +1385,15 @@ impl App {
                     &mut source,
                 );
                 if let Ok(Some(c)) = &mut captured {
-                    c.source = source.clone()
+                    c.source = source.clone();
+                    let owner = GetClipboardOwner();
+                    let mut pid = 0;
+                    if !owner.is_null()
+                        && GetWindowThreadProcessId(owner, &mut pid) != 0
+                        && sequence == GetClipboardSequenceNumber()
+                    {
+                        c.origin = Some((owner as usize, pid));
+                    }
                 }
                 if let Some(mut req) = video.filter(|_| !self.private_session) {
                     req.source = source;
@@ -1450,6 +1506,19 @@ impl App {
                             self.selection.toggle(&self.h.0[i]);
                         }
                     }
+                    VK_ESCAPE if !self.manual.items.is_empty() => {
+                        self.manual = ManualQueue::default();
+                        self.status = self.p.tr("Queue cancelled", "Antrean dibatalkan");
+                    }
+                    VK_Q if down(VK_CONTROL) && down(VK_SHIFT) && l & (1 << 30) == 0 => {
+                        self.arm_queue(w)
+                    }
+                    VK_F2
+                        if self.only
+                            && self.list().get(self.pos).is_some_and(|&i| self.h.0[i].pin) =>
+                    {
+                        self.choose_action(w, 76)
+                    }
                     VK_ESCAPE if !self.selection.keys.is_empty() => self.selection.keys.clear(),
                     VK_DELETE if !self.selection.keys.is_empty() => self.remove_selection(w, None),
                     VK_Z if down(VK_CONTROL) => self.undo_removal(w),
@@ -1516,6 +1585,11 @@ impl App {
                         && l & (1 << 30) == 0 =>
                     {
                         self.act(w, 10)
+                    }
+                    VK_RETURN if down(VK_CONTROL) && down(VK_SHIFT) => {
+                        if l & (1 << 30) == 0 {
+                            self.act(w, 10)
+                        }
                     }
                     VK_RETURN if down(VK_CONTROL) && !self.selection.keys.is_empty() => {
                         if l & (1 << 30) == 0 {
@@ -1903,6 +1977,7 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
                     a.batch.clear();
                     a.pending = 0;
                     a.locked = true;
+                    a.manual = ManualQueue::default();
                     a.cycle = None;
                     if a.p.clear_lock {
                         a.drop_after_io = a.job.is_some();
@@ -1942,22 +2017,33 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
         WM_ENTERSIZEMOVE => {
             let mut rect = zeroed();
             GetWindowRect(w, &mut rect);
-            for id in [4, 6, 7] {
+            let mut dirty = false;
+            for id in [4, 6, 7, 8] {
                 KillTimer(w, id);
             }
             clear_fade(w);
             STATE.with(|s| {
                 if let Ok(mut a) = s.try_borrow_mut() {
+                    dirty = a.hint
+                        || a.scroll
+                        || !a.edit.is_null()
+                        || a.list_motion.is_some()
+                        || a.motion.is_some()
+                        || a.pointer.hot.clickable()
+                        || !a.transitions.is_empty();
                     a.end_edit(w);
+                    a.scroll = false;
                     a.list_motion = None;
                     a.transitions.clear();
                     a.pointer.hot = Hit::None;
                     a.hint = false;
                     a.motion = None;
-                    a.defer_thumbs = false;
+                    a.defer_thumbs = true;
                 }
             });
-            InvalidateRect(w, nil(), 0);
+            if dirty {
+                InvalidateRect(w, nil(), 0);
+            }
             UpdateWindow(w);
             MOVING.set(Some((rect.left, rect.top)));
             SetCursor(LoadCursorW(nil(), IDC_SIZEALL));
@@ -1967,6 +2053,24 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
             SetCursor(LoadCursorW(nil(), IDC_ARROW));
             let mut r = zeroed();
             GetWindowRect(w, &mut r);
+            let (area, _) = work_area(POINT {
+                x: (r.left + r.right) / 2,
+                y: (r.top + r.bottom) / 2,
+            });
+            let x = r.left.min(area.right - (r.right - r.left)).max(area.left);
+            let y = r.top.min(area.bottom - (r.bottom - r.top)).max(area.top);
+            if (x, y) != (r.left, r.top) {
+                SetWindowPos(
+                    w,
+                    nil(),
+                    x,
+                    y,
+                    0,
+                    0,
+                    SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                );
+                GetWindowRect(w, &mut r);
+            }
             STATE.with(|s| {
                 if let Ok(mut a) = s.try_borrow_mut() {
                     a.defer_thumbs = false;
@@ -2171,7 +2275,7 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
                         a.end_edit(w);
                     }
                     if MOVING.get().is_none()
-                        && !(m == WM_TIMER && matches!(k, 4..=8 | 13 | 18))
+                        && !(m == WM_TIMER && matches!(k, 4..=8 | 13 | 18 | 19))
                         && !matches!(m, WM_MOUSEMOVE | WM_MOUSELEAVE | WM_LBUTTONDOWN)
                     {
                         a.schedule_info(w)
@@ -2223,8 +2327,16 @@ pub unsafe fn run() {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     let id = w!("RelayClip.Panel.v1");
     let args: Vec<_> = std::env::args().skip(1).collect();
-    if args.len() == 1 && matches!(args[0].as_str(), "--fetch-release" | "--probe-release") {
-        std::process::exit(worker_result(check_version(args[0] == "--fetch-release")));
+    if args.len() == 1
+        && matches!(
+            args[0].as_str(),
+            "--fetch-release" | "--probe-release" | "--fetch-manual"
+        )
+    {
+        std::process::exit(worker_result(check_version(
+            args[0] != "--probe-release",
+            args[0] != "--fetch-release",
+        )));
     }
     if args.iter().any(|s| s == "--verify-install") {
         let ok = std::env::current_exe()

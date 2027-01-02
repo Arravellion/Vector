@@ -1,10 +1,10 @@
 const BG: u32 = 0x141619;
-const INK: u32 = 0x0d0f11;
-const WHITE: u32 = 0xf2f4f7;
-const SUB: u32 = 0xa4adb9;
+const INK: u32 = 0x0b0c0e;
+const WHITE: u32 = 0xf2f4f6;
+const SUB: u32 = 0x9ca5af;
 const ACCENT: u32 = 0xff7733;
 const EDGE: u32 = 0x30353b;
-const ACTIVE: u32 = 0x1d2024;
+const ACTIVE: u32 = 0x1c1f23;
 fn rows(a: &App, i: usize) -> (&'static str, &'static str, String) {
     let tr = |en, id| a.p.tr(en, id);
     let v = &a.p.v;
@@ -19,7 +19,7 @@ fn rows(a: &App, i: usize) -> (&'static str, &'static str, String) {
     match i {
         36 => (
             tr("Encrypted history", "Riwayat terenkripsi"),
-            tr("On exit · up to 4 MiB", "Saat keluar · maks. 4 MiB"),
+            tr("Recovery · up to 4 MiB", "Pemulihan · maks. 4 MiB"),
             on(a.p.remember),
         ),
         31 => (
@@ -225,12 +225,17 @@ fn rows(a: &App, i: usize) -> (&'static str, &'static str, String) {
             on(v[22] == 0),
         ),
         23 => (
-            tr("Reduce motion", "Kurangi animasi"),
+            tr("Animation", "Animasi"),
             tr(
-                "Skip panel and hover animation",
-                "Matikan animasi panel dan hover",
+                "Light keeps control transitions",
+                "Ringan hanya untuk kontrol",
             ),
-            on(v[23] == 1),
+            [
+                tr("Full", "Penuh"),
+                tr("Off", "Nonaktif"),
+                tr("Light", "Ringan"),
+            ][v[23]]
+                .into(),
         ),
         34 => (
             tr("Reset position", "Reset posisi"),
@@ -257,6 +262,17 @@ fn rows(a: &App, i: usize) -> (&'static str, &'static str, String) {
                 .map(|n| elapsed_label(now().saturating_sub(n)))
                 .unwrap_or_else(|| "—".into()),
         ),
+        48 => (
+            tr("Skip this version", "Lewati versi ini"),
+            tr(
+                "Manual checks override skip",
+                "Cek manual mengabaikan pilihan",
+            ),
+            a.latest.as_ref().map_or_else(
+                || tr("Check", "Cek").to_owned(),
+                |(v, _, _)| format!("v{v}"),
+            ),
+        ),
         46 => (
             tr("Release notes", "Catatan rilis"),
             "GitHub",
@@ -275,11 +291,13 @@ fn rows(a: &App, i: usize) -> (&'static str, &'static str, String) {
             tr("Updates", "Pembaruan"),
             tr("Check GitHub releases", "Cek rilis di GitHub"),
             if let Some(p) = a.download {
-                format!("{p}%")
+                format!("{p}% · {}", tr("Cancel", "Batal"))
             } else if a.checking {
-                tr("Checking…", "Memeriksa…").into()
+                tr("Cancel", "Batal").into()
             } else if a.ready {
                 tr("Install now", "Pasang").into()
+            } else if a.update_error != 0 {
+                tr("Retry", "Coba lagi").into()
             } else if a.newer {
                 tr("Open ↗", "Buka ↗").into()
             } else {
@@ -356,7 +374,21 @@ fn logo(g: &Canvas) {
 fn layout(g: &Canvas, a: &App) {
     panel(g, a);
     if let Some(f) = a.fly.as_ref().filter(|_| !a.privacy && !a.preview) {
-        f.paint(g, a)
+        let reveal = a.level(Effect::Reveal, 1.);
+        if reveal >= 1. {
+            f.paint(g, a)
+        } else {
+            unsafe {
+                let saved = SaveDC(g.0);
+                if saved != 0 {
+                    let clip =
+                        g.physical(0, 136, WIDTH, ((FOOT - 136) as f32 * reveal).round() as i32);
+                    IntersectClipRect(g.0, clip.left, clip.top, clip.right, clip.bottom);
+                    f.paint(g, a);
+                    RestoreDC(g.0, saved);
+                }
+            }
+        }
     }
 }
 fn panel(g: &Canvas, a: &App) {
@@ -468,7 +500,19 @@ fn panel(g: &Canvas, a: &App) {
         if let Some(&i) = a.list().get(a.pos) {
             let c = &a.h.0[i];
             g.rect(0, 0, WIDTH, 52, INK);
-            g.text(20, 14, 370, 18, ACCENT, tr("Quick preview", "Pratinjau"));
+            g.text(16, 14, 114, 16, ACCENT, tr("Inspector", "Inspektur"));
+            let data = if hex_color(&c.label).is_some() {
+                transform(&c.label, 85).unwrap_or_default()
+                    + "  ·  "
+                    + &transform(&c.label, 87).unwrap_or_default()
+            } else if c.format == FILES {
+                a.file_info(c)
+                    .map(|v| v.detail.clone())
+                    .unwrap_or_else(|| inspection(c))
+            } else {
+                inspection(c)
+            };
+            g.draw(Area(118, 15, 280, 22), 13, SUB, &data, DT_RIGHT);
             let mut video = false;
             if let Some(paths) = c.paths() {
                 video = playable(&paths[0]) && a.p.v[22] == 0;
@@ -557,39 +601,41 @@ fn panel(g: &Canvas, a: &App) {
         return;
     }
     if a.settings_open {
-        for (i, name) in [
-            tr("General", "Umum"),
-            tr("Privacy", "Privasi"),
-            "Data",
-            tr("Display", "Tampilan"),
-            tr("About", "Tentang"),
-        ]
-        .iter()
-        .enumerate()
-        {
-            let h = Hit::Tab(i);
-            if i == a.page {
-                let offset = a.level(Effect::Tabs(true), a.page as f32);
-                g.rect(16 + (79. * offset).round() as i32, 93, 68, 2, ACCENT);
-                g.center(h.area(a.page), 14, ACCENT, name)
-            } else {
-                button(h, 14, name, SUB)
+        if g.visible(52, 84) {
+            for (i, name) in [
+                tr("General", "Umum"),
+                tr("Privacy", "Privasi"),
+                "Data",
+                tr("Display", "Tampilan"),
+                tr("About", "Tentang"),
+            ]
+            .iter()
+            .enumerate()
+            {
+                let h = Hit::Tab(i);
+                if i == a.page {
+                    let offset = a.level(Effect::Tabs(true), a.page as f32);
+                    g.rect(16 + (79. * offset).round() as i32, 93, 68, 2, ACCENT);
+                    g.center(h.area(a.page), 14, ACCENT, name)
+                } else {
+                    button(h, 14, name, SUB)
+                }
             }
+            g.text(
+                20,
+                106,
+                375,
+                13,
+                SUB,
+                [
+                    tr("Shortcuts and startup", "Pintasan dan startup"),
+                    tr("Privacy and capture", "Privasi dan clipboard"),
+                    tr("History and backup", "Riwayat dan backup"),
+                    tr("Display and position", "Tampilan dan posisi"),
+                    "VECTOR   /   Windows x64",
+                ][a.page],
+            );
         }
-        g.text(
-            20,
-            106,
-            375,
-            13,
-            SUB,
-            [
-                tr("Shortcuts and startup", "Pintasan dan startup"),
-                tr("Privacy and capture", "Privasi dan clipboard"),
-                tr("History and backup", "Riwayat dan backup"),
-                tr("Display and position", "Tampilan dan posisi"),
-                "VECTOR   /   Windows x64",
-            ][a.page],
-        );
         let height = menu_height(a.page);
         for (j, &i) in menu_items(a.page).iter().enumerate() {
             let y = 136 + height * j as i32;
@@ -625,7 +671,7 @@ fn panel(g: &Canvas, a: &App) {
                         if a.pointer.pressed == hot && hot.clickable() {
                             0x404444
                         } else {
-                            shade_between(ACTIVE, 0x303438, hover_t)
+                            shade_between(ACTIVE, 0x282d33, hover_t)
                         }
                     } else {
                         0x202225
@@ -635,7 +681,19 @@ fn panel(g: &Canvas, a: &App) {
             if on && !passive {
                 g.rect(14, y, 3, height - 1, ACCENT)
             }
-            g.text(22, mid + 19, 218, 15, WHITE, title);
+            if i == 33 && a.latest.is_some() {
+                let (v, n, _) = a.latest.as_ref().unwrap();
+                g.text(
+                    22,
+                    mid + 19,
+                    218,
+                    14,
+                    WHITE,
+                    &format!("{title}  v{v} · {} KiB", n.div_ceil(1024)),
+                );
+            } else {
+                g.text(22, mid + 19, 218, 15, WHITE, title);
+            }
 
             let warning = matches!(i, 11 | 17 | 29) || a.ask == Some(i);
             let value = if a.ask == Some(i) {
@@ -651,14 +709,15 @@ fn panel(g: &Canvas, a: &App) {
                 ACCENT
             };
             let right = if passive { 391 } else { 366 };
-            if !passive && (value == tr("On", "Aktif") || value == tr("Off", "Nonaktif")) {
+            if i != 23 && !passive && (value == tr("On", "Aktif") || value == tr("Off", "Nonaktif"))
+            {
                 let enabled = value == tr("On", "Aktif");
                 let cy = y + height / 2;
                 let bg = if hovered {
                     if a.pointer.pressed == hot && hot.clickable() {
                         0x404444
                     } else {
-                        shade_between(ACTIVE, 0x303438, hover_t)
+                        shade_between(ACTIVE, 0x282d33, hover_t)
                     }
                 } else if on {
                     ACTIVE
@@ -688,116 +747,126 @@ fn panel(g: &Canvas, a: &App) {
             }
         }
     } else {
-        let focus = !a.edit.is_null();
-        g.rounded(
-            Area(16, 62, 384, 36),
-            6,
-            if focus {
-                ACCENT
-            } else {
-                shade_between(EDGE, 0x80868f, a.heat(Hit::Search))
-            },
-        );
-        g.rounded(
-            Area(17, 63, 382, 34),
-            5,
-            if focus {
-                ACTIVE
-            } else {
-                shade_between(ACTIVE, 0x32383e, a.heat(Hit::Search))
-            },
-        );
-        g.center(Area(20, 62, 26, 36), 17, SUB, "");
-        if !focus {
-            if a.query.is_empty() {
-                g.text(49, 69, 260, 15, SUB, tr("Search history", "Cari riwayat"));
-            } else {
-                let q = String::from_utf16_lossy(&a.query);
-                let mut count = 0;
-                for (i, tag) in q.split_whitespace().take(3).enumerate() {
-                    if facet(&tag.to_lowercase()) == 0 {
-                        break;
-                    }
-                    let h = Hit::Chip(i);
-                    let Area(x, y, w, dy) = h.area(0);
-                    g.rounded(
-                        Area(x, y, w, dy),
-                        4,
-                        shade_between(EDGE, 0x493124, a.heat(h)),
-                    );
-                    g.text(
-                        x + 5,
-                        y + 4,
-                        w - 24,
-                        13,
-                        WHITE,
-                        tag.trim_start_matches(['#', '@', '=', '+']),
-                    );
-                    g.center(Area(x + w - 22, y, 22, dy), 14, ACCENT, "×");
-                    count += 1;
-                }
-                if count < 3 {
-                    g.text(
-                        49 + count * 102,
-                        69,
-                        304 - count * 102,
-                        15,
-                        WHITE,
-                        &q.split_whitespace()
-                            .skip(count as usize)
-                            .collect::<Vec<_>>()
-                            .join(" "),
-                    )
-                } else if q.split_whitespace().count() > 3 {
-                    g.text(350, 69, 14, 13, SUB, "…");
-                }
-            }
-        }
-        if !a.query.is_empty() {
-            button(Hit::ResetQuery, 18, "×", SUB)
-        } else if !focus {
-            g.rounded(Area(334, 68, 56, 24), 4, EDGE);
-            g.center(Area(334, 68, 56, 24), 12, WHITE, "Ctrl F");
-        }
-        button(
-            Hit::Filter,
-            14,
-            if a.fly.as_ref().is_some_and(|f| f.kind == PanelMenu::Filter) {
-                "Filter  ▴"
-            } else {
-                "Filter  ▾"
-            },
-            if a.fly.as_ref().is_some_and(|f| f.kind == PanelMenu::Filter)
-                || matches!(a.query.first(), Some(35 | 43 | 64))
-            {
-                ACCENT
-            } else {
-                SUB
-            },
-        );
-        let filtering = a.fly.as_ref().is_some_and(|f| f.kind == PanelMenu::Filter);
-        if filtering {
-            g.rect(182, 132, 86, 2, ACCENT)
-        }
-        for (h, t, on) in [
-            (Hit::History, tr("History", "Riwayat"), !a.only),
-            (Hit::Pinned, tr("Favorites", "Favorit"), a.only),
-        ] {
-            button(h, 14, t, if on { WHITE } else { SUB });
-            if on && !filtering {
-                let t = a.level(Effect::Tabs(false), a.only as u8 as f32);
-                g.rect(16 + (84. * t).round() as i32, 132, 76, 2, ACCENT)
-            }
-        }
-        if a.viewport().clear {
-            button(
-                Hit::Clear,
-                17,
-                if a.confirm { "✓" } else { "" },
-                if a.confirm { ACCENT } else { SUB },
+        if g.visible(52, 84) {
+            let focus = !a.edit.is_null();
+            g.rounded(
+                Area(16, 62, 384, 36),
+                6,
+                if focus {
+                    shade_between(EDGE, ACCENT, a.level(Effect::Focus, 1.))
+                } else {
+                    shade_between(EDGE, 0x80868f, a.heat(Hit::Search))
+                },
             );
-            if a.confirm {
-                g.text(272, 108, 83, 13, ACCENT, tr("Confirm?", "Yakin?"));
+            g.rounded(
+                Area(17, 63, 382, 34),
+                5,
+                if focus {
+                    ACTIVE
+                } else {
+                    shade_between(ACTIVE, 0x32383e, a.heat(Hit::Search))
+                },
+            );
+            g.center(Area(20, 62, 26, 36), 17, SUB, "");
+            if !focus {
+                if a.query.is_empty() {
+                    g.text(49, 69, 260, 15, SUB, tr("Search history", "Cari riwayat"));
+                } else {
+                    let q = String::from_utf16_lossy(&a.query);
+                    let mut count = 0;
+                    for (i, tag) in q.split_whitespace().take(3).enumerate() {
+                        if facet(&tag.to_lowercase()) == 0 {
+                            break;
+                        }
+                        let h = Hit::Chip(i);
+                        let Area(x, y, w, dy) = h.area(0);
+                        g.rounded(
+                            Area(x, y, w, dy),
+                            4,
+                            shade_between(EDGE, 0x493124, a.heat(h)),
+                        );
+                        g.text(
+                            x + 5,
+                            y + 4,
+                            w - 24,
+                            13,
+                            WHITE,
+                            tag.trim_start_matches(['#', '@', '=', '+']),
+                        );
+                        g.center(Area(x + w - 22, y, 22, dy), 14, ACCENT, "×");
+                        count += 1;
+                    }
+                    if count < 3 {
+                        g.text(
+                            49 + count * 102,
+                            69,
+                            304 - count * 102,
+                            15,
+                            WHITE,
+                            &q.split_whitespace()
+                                .skip(count as usize)
+                                .collect::<Vec<_>>()
+                                .join(" "),
+                        )
+                    } else if q.split_whitespace().count() > 3 {
+                        g.text(350, 69, 14, 13, SUB, "…");
+                    }
+                }
+            }
+            if !a.query.is_empty() {
+                button(Hit::ResetQuery, 18, "×", SUB)
+            } else if !focus {
+                g.rounded(Area(334, 68, 56, 24), 4, EDGE);
+                g.center(Area(334, 68, 56, 24), 12, WHITE, "Ctrl F");
+            }
+            button(
+                Hit::Filter,
+                14,
+                if a.fly.as_ref().is_some_and(|f| f.kind == PanelMenu::Filter) {
+                    "Filter  ▴"
+                } else {
+                    "Filter  ▾"
+                },
+                if a.fly.as_ref().is_some_and(|f| f.kind == PanelMenu::Filter)
+                    || matches!(a.query.first(), Some(35 | 43 | 64))
+                {
+                    ACCENT
+                } else {
+                    SUB
+                },
+            );
+            let filtering = a.fly.as_ref().is_some_and(|f| f.kind == PanelMenu::Filter);
+            if filtering {
+                g.rect(182, 132, 86, 2, ACCENT)
+            }
+            for (h, t, on) in [
+                (Hit::History, tr("History", "Riwayat"), !a.only),
+                (Hit::Pinned, tr("Favorites", "Favorit"), a.only),
+            ] {
+                button(h, 14, t, if on { WHITE } else { SUB });
+                if on && !filtering {
+                    let t = a.level(Effect::Tabs(false), a.only as u8 as f32);
+                    g.rect(16 + (84. * t).round() as i32, 132, 76, 2, ACCENT)
+                }
+            }
+            if !a.confirm && !a.search.folded.is_empty() {
+                g.center(
+                    Area(272, 102, 80, 30),
+                    12,
+                    SUB,
+                    &format!("{} / {}", a.list().len(), a.h.0.len()),
+                );
+            }
+            if a.viewport().clear {
+                button(
+                    Hit::Clear,
+                    17,
+                    if a.confirm { "✓" } else { "" },
+                    if a.confirm { ACCENT } else { SUB },
+                );
+                if a.confirm {
+                    g.text(272, 108, 83, 13, ACCENT, tr("Confirm?", "Yakin?"));
+                }
             }
         }
         if g.visible(136, FOOT - 136) {
@@ -862,15 +931,16 @@ fn panel(g: &Canvas, a: &App) {
                 let heat = a
                     .heat(Hit::Paste(row))
                     .max(a.heat(Hit::Delete(row)))
-                    .max(a.heat(Hit::Pin(row)));
+                    .max(a.heat(Hit::Pin(row)))
+                    .max(a.heat(Hit::More(row)));
                 let shade = if hover && a.pointer.pressed == hot {
                     0x373d44
                 } else {
-                    shade_between(if on { 0x252a30 } else { ACTIVE }, 0x30363c, heat)
+                    shade_between(if on { 0x252a30 } else { ACTIVE }, 0x282d33, heat)
                 };
                 g.rounded(Area(14, y + 2, 388, ROW_H - 4), 6, shade);
                 if selected {
-                    g.rounded(Area(14, y + 1, 388, ROW_H - 3), 6, 0x462d22);
+                    g.rounded(Area(14, y + 1, 388, ROW_H - 3), 6, 0x35271f);
                     g.rect(14, y + 5, 3, 48, ACCENT);
                 }
                 if on {
@@ -919,7 +989,14 @@ fn panel(g: &Canvas, a: &App) {
                         ""
                     };
                     g.rounded(Area(26, y + 11, 38, 38), 5, INK);
-                    g.center(Area(26, y + 11, 38, 38), 17, WHITE, glyph);
+                    if hide
+                        || a.p.hide_app
+                        || a.defer_thumbs
+                        || c.source.is_none()
+                        || !g.source_icon(c, y)
+                    {
+                        g.center(Area(26, y + 11, 38, 38), 17, WHITE, glyph);
+                    }
                     81
                 };
                 let kind = if hide {
@@ -964,6 +1041,9 @@ fn panel(g: &Canvas, a: &App) {
                         }
                     }
                 }
+                if c.until.is_some() && !hide {
+                    info = format!("{} · {info}", tr("Temp", "Sementara"));
+                }
                 if c.copies > 1 && !hide {
                     info = format!("×{}  ·  {info}", c.copies);
                 }
@@ -998,16 +1078,41 @@ fn panel(g: &Canvas, a: &App) {
                         g.highlight(x, y + 6, 300 - x, text, term)
                     }
                 }
-                if c.pin || hover || on {
+                if c.pin || heat > 0. || hover || on {
                     button(
                         Hit::Pin(row),
                         14,
                         if c.pin { "" } else { "" },
-                        if c.pin { ACCENT } else { SUB },
+                        if c.pin {
+                            ACCENT
+                        } else if on {
+                            SUB
+                        } else {
+                            shade_between(shade, SUB, heat)
+                        },
                     );
                 }
-                if hover || on {
-                    button(Hit::Delete(row), 18, "×", SUB);
+                if heat > 0. || hover || on {
+                    button(
+                        Hit::More(row),
+                        16,
+                        "⋯",
+                        if on {
+                            SUB
+                        } else {
+                            shade_between(shade, SUB, heat)
+                        },
+                    );
+                    button(
+                        Hit::Delete(row),
+                        18,
+                        "×",
+                        if on {
+                            SUB
+                        } else {
+                            shade_between(shade, SUB, heat)
+                        },
+                    );
                 }
             }
             if list.len() > ROWS && (a.scroll || hot.row().is_some()) {
@@ -1024,6 +1129,7 @@ fn panel(g: &Canvas, a: &App) {
     if a.hint && !a.settings_open {
         let hint = match hot {
             Hit::Filter => tr("Filter clips", "Filter salinan"),
+            Hit::More(_) => tr("More actions", "Tindakan lain"),
             Hit::Pin(_) => "Ctrl+P",
             Hit::Delete(_) => tr("Delete", "Hapus"),
             Hit::Close => "Esc",
@@ -1055,7 +1161,8 @@ fn panel(g: &Canvas, a: &App) {
         return;
     }
     g.rect(0, FOOT, WIDTH, HEIGHT - FOOT, INK);
-    if !a.settings_open
+    if a.manual.items.is_empty()
+        && !a.settings_open
         && !a.private_session
         && !a.copied
         && !a.paused
@@ -1102,92 +1209,114 @@ fn panel(g: &Canvas, a: &App) {
         );
         return;
     }
-    let selected;
-    let info = if a.private_session && !a.settings_open && a.status.is_empty() {
-        tr(
-            "Private session · History stays temporary",
-            "Sesi privat · Riwayat sementara",
-        )
-    } else if a.copied {
-        tr("✓  Copied", "✓  Disalin")
-    } else if a.fly.is_some() {
-        tr(
-            "← → Category    ↑ ↓ Item    Enter    Esc",
-            "← → Kategori    ↑ ↓ Item    Enter    Esc",
-        )
-    } else if a.job.is_some() {
-        tr("Saving…", "Menyimpan…")
-    } else if !a.selection.keys.is_empty() {
-        selected = format!(
-            "{}   {}   ·   Ctrl+Enter   /   Del   /   Esc",
-            a.selection.keys.len(),
-            tr("selected", "dipilih")
-        );
-        &selected
-    } else if !a.selection.undo.is_empty() {
-        tr("Removed    Ctrl+Z  Undo", "Dihapus    Ctrl+Z  Batalkan")
-    } else if !a.status.is_empty() {
-        a.status
-    } else if a.ready && !a.settings_open {
-        tr(
-            "Update ready   F2  About   /   Restart VECTOR",
-            "Update siap   F2  Tentang   /   Buka ulang",
-        )
-    } else {
-        match hot {
-            Hit::Close => tr("Esc  Hide panel", "Esc  Sembunyikan panel"),
-            Hit::Pause if a.paused => tr("Resume history", "Lanjutkan riwayat"),
-            Hit::Pause => tr(
-                "Right-click for 5, 15 or 30 minutes",
-                "Klik kanan untuk jeda 5, 15, 30 menit",
-            ),
-            Hit::Settings => tr("F2  Open Settings", "F2  Buka Settings"),
-            Hit::Delete(_) => tr("Delete  Remove this clip", "Delete  Hapus item ini"),
-            Hit::Pin(j) => {
-                if a.list().get(a.top + j).is_some_and(|&i| a.h.0[i].pin) {
-                    tr("Ctrl+P  Unpin", "Ctrl+P  Lepas pin")
-                } else {
-                    tr("Ctrl+P  Keep after quitting VECTOR", "Ctrl+P  Pin item ini")
-                }
+    if a.settings_open
+        && a.page == 4
+        && a.ask.is_none()
+        && (hot == Hit::Setting(4) || a.pointer.keyboard && a.cursor == 4)
+    {
+        if let Some((_, _, text)) = &a.latest {
+            if !text.is_empty() {
+                g.text(16, FOOT + 10, 384, 13, SUB, text);
+                return;
             }
-            Hit::Clear => tr(
-                "Right-click to clear by type or age",
-                "Klik kanan untuk hapus per jenis atau usia",
-            ),
-            Hit::ResetQuery => tr("Ctrl+L  Clear search", "Ctrl+L  Reset pencarian"),
-            Hit::History | Hit::Pinned => tr("Tab  Switch history and pins", "Tab  Ganti tab"),
-            Hit::Paste(_) => tr(
-                "Enter  Use     Ctrl+Shift+V  Plain text",
-                "Enter  Pakai     Ctrl+Shift+V  Teks biasa",
-            ),
-            Hit::Setting(j) => menu_items(a.page).get(j).map_or("", |&id| rows(a, id).1),
-            Hit::Filter => tr(
-                "Filter by type, date, collection or app",
-                "Filter jenis, tanggal, koleksi atau aplikasi",
-            ),
-            _ if a.settings_open && a.page == 4 => tr(
-                "F5  CPU / RAM    F6  Reconnect Win + V",
-                "F5  CPU / RAM    F6  Sambungkan Win + V",
-            ),
-            _ if a.settings_open => tr(
-                "Tab  Menu   ↑↓  Move   Enter  Change   Esc  Back",
-                "Tab  Menu   ↑↓  Pilih   Enter  Ubah   Esc  Kembali",
-            ),
-            _ if a.paused => tr(
-                "PAUSED  //  Ignoring new clips",
-                "PAUSED  //  Salinan baru diabaikan",
-            ),
-            _ if !a.query.is_empty() => tr(
-                "Ctrl+L  Reset    ↑↓  Move    Enter  Use",
-                "Ctrl+L  Reset    ↑↓  Pilih    Enter  Gunakan",
-            ),
-
-            _ => tr(
-                "Ctrl+1–5   F3 Preview   F4 Privacy   F2 Menu",
-                "Ctrl+1–5   F3 Lihat   F4 Privasi   F2 Menu",
-            ),
         }
-    };
+    }
+    let selected;
+    let info =
+        if !a.manual.items.is_empty() && !a.settings_open && a.status.is_empty() && !a.privacy {
+            selected = format!(
+                "{} {}/{}    Enter  ·  Win+V    Esc",
+                tr("Queue", "Antrean"),
+                a.manual.total - a.manual.items.len() + 1,
+                a.manual.total
+            );
+            &selected
+        } else if a.private_session && !a.settings_open && a.status.is_empty() {
+            tr(
+                "Private session · History stays temporary",
+                "Sesi privat · Riwayat sementara",
+            )
+        } else if a.copied {
+            tr("✓  Copied", "✓  Disalin")
+        } else if a.fly.is_some() {
+            tr(
+                "← → Category    ↑ ↓ Item    Enter    Esc",
+                "← → Kategori    ↑ ↓ Item    Enter    Esc",
+            )
+        } else if a.job.is_some() {
+            tr("Saving…", "Menyimpan…")
+        } else if !a.selection.keys.is_empty() {
+            selected = format!(
+                "{}   {}   ·   Ctrl+Enter  /  Ctrl+Shift+Q",
+                a.selection.keys.len(),
+                tr("selected", "dipilih")
+            );
+            &selected
+        } else if !a.selection.undo.is_empty() {
+            tr("Removed    Ctrl+Z  Undo", "Dihapus    Ctrl+Z  Batalkan")
+        } else if !a.status.is_empty() {
+            a.status
+        } else if a.ready && !a.settings_open {
+            tr(
+                "Update ready   F2  About   /   Restart VECTOR",
+                "Update siap   F2  Tentang   /   Buka ulang",
+            )
+        } else {
+            match hot {
+                Hit::Close => tr("Esc  Hide panel", "Esc  Sembunyikan panel"),
+                Hit::Pause if a.paused => tr("Resume history", "Lanjutkan riwayat"),
+                Hit::Pause => tr(
+                    "Right-click for 5, 15 or 30 minutes",
+                    "Klik kanan untuk jeda 5, 15, 30 menit",
+                ),
+                Hit::Settings => tr("F2  Open Settings", "F2  Buka Settings"),
+                Hit::More(_) => tr("More actions", "Tindakan lain"),
+                Hit::Delete(_) => tr("Delete  Remove this clip", "Delete  Hapus item ini"),
+                Hit::Pin(j) => {
+                    if a.list().get(a.top + j).is_some_and(|&i| a.h.0[i].pin) {
+                        tr("Ctrl+P  Unpin", "Ctrl+P  Lepas pin")
+                    } else {
+                        tr("Ctrl+P  Keep after quitting VECTOR", "Ctrl+P  Pin item ini")
+                    }
+                }
+                Hit::Clear => tr(
+                    "Right-click to clear by type or age",
+                    "Klik kanan untuk hapus per jenis atau usia",
+                ),
+                Hit::ResetQuery => tr("Ctrl+L  Clear search", "Ctrl+L  Reset pencarian"),
+                Hit::History | Hit::Pinned => tr("Tab  Switch history and pins", "Tab  Ganti tab"),
+                Hit::Paste(_) => tr(
+                    "Enter  Use     Ctrl+Shift+V  Plain text",
+                    "Enter  Pakai     Ctrl+Shift+V  Teks biasa",
+                ),
+                Hit::Setting(j) => menu_items(a.page).get(j).map_or("", |&id| rows(a, id).1),
+                Hit::Filter => tr(
+                    "Filter by type, date, collection or app",
+                    "Filter jenis, tanggal, koleksi atau aplikasi",
+                ),
+                _ if a.settings_open && a.page == 4 => tr(
+                    "F5  CPU / RAM    F6  Reconnect Win + V",
+                    "F5  CPU / RAM    F6  Sambungkan Win + V",
+                ),
+                _ if a.settings_open => tr(
+                    "Tab  Menu   ↑↓  Move   Enter  Change   Esc  Back",
+                    "Tab  Menu   ↑↓  Pilih   Enter  Ubah   Esc  Kembali",
+                ),
+                _ if a.paused => tr(
+                    "PAUSED  //  Ignoring new clips",
+                    "PAUSED  //  Salinan baru diabaikan",
+                ),
+                _ if !a.query.is_empty() => tr(
+                    "Ctrl+L  Reset    ↑↓  Move    Enter  Use",
+                    "Ctrl+L  Reset    ↑↓  Pilih    Enter  Gunakan",
+                ),
+
+                _ => tr(
+                    "Ctrl+1–5   F3 Preview   F4 Privacy   F2 Menu",
+                    "Ctrl+1–5   F3 Lihat   F4 Privasi   F2 Menu",
+                ),
+            }
+        };
     g.text(
         18,
         FOOT + 12,

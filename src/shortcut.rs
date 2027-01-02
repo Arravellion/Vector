@@ -262,6 +262,13 @@ unsafe extern "system" fn foreground(
         PostMessageW(WINDOW.get(), ROUTE_CHANGED, manager as usize, 0);
     }
 }
+pub(super) unsafe fn current_manager(hw: HWND) -> bool {
+    if !hw.is_null() && LAST_FOREGROUND.get() == hw {
+        MANAGER.get() == hw
+    } else {
+        is_manager(hw)
+    }
+}
 pub(super) unsafe fn is_manager(hw: HWND) -> bool {
     if hw.is_null() {
         return false;
@@ -272,17 +279,8 @@ pub(super) unsafe fn is_manager(hw: HWND) -> bool {
         return false;
     }
     let mut name = [0u16; 512];
-    let mut count = name.len() as u32;
-    let proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-    if !proc.is_null() {
-        let ok = QueryFullProcessImageNameW(proc, 0, name.as_mut_ptr(), &mut count);
-        CloseHandle(proc);
-        if ok != 0 && manager_name(&name[..count.min(512) as usize]) {
-            return true;
-        }
-    }
     let len = GetClassNameW(hw, name.as_mut_ptr(), 512);
-    [
+    if [
         "TaskManagerWindow",
         "TaskManagerWindowClass",
         "Argus.TaskManager",
@@ -293,7 +291,19 @@ pub(super) unsafe fn is_manager(hw: HWND) -> bool {
             .iter()
             .copied()
             .eq(s.encode_utf16())
-    })
+    }) {
+        return true;
+    }
+    let mut count = name.len() as u32;
+    let proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+    if !proc.is_null() {
+        let ok = QueryFullProcessImageNameW(proc, 0, name.as_mut_ptr(), &mut count);
+        CloseHandle(proc);
+        if ok != 0 && manager_name(&name[..count.min(512) as usize]) {
+            return true;
+        }
+    }
+    false
 }
 unsafe fn monitor(w: HWND, enable: bool) {
     if !enable {

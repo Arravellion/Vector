@@ -9,6 +9,7 @@ fn release_api() -> String {
 }
 #[derive(Debug, PartialEq)]
 enum UpdateError {
+    Cancelled,
     Network,
     Timeout,
     Rate,
@@ -22,6 +23,7 @@ enum UpdateError {
 }
 struct StableRelease {
     version: String,
+    summary: String,
     installer: String,
     checks: String,
     bytes: usize,
@@ -57,6 +59,17 @@ fn stable_release(data: &[u8]) -> Result<StableRelease, UpdateError> {
     let (checks, _) = asset("SHA256SUMS.txt")?;
     Ok(StableRelease {
         version: v.to_owned(),
+        summary: obj["body"]
+            .as_str()
+            .unwrap_or_default()
+            .lines()
+            .map(|s| s.trim_matches(|c: char| c.is_whitespace() || matches!(c, '-' | '#' | '*')))
+            .find(|s| s.len() > 16)
+            .unwrap_or("")
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(96)
+            .collect(),
         installer,
         checks,
         bytes,
@@ -92,11 +105,13 @@ fn release_asset_contract() {
     let base = format!("{REPO}/releases/download/v1.5.0/");
     let asset = |name: &str| json::object! {name:name,state:"uploaded",size:100,browser_download_url:format!("{base}{name}")};
     let mut obj = json::object! {draft:false,prerelease:false,tag_name:"v1.5.0",assets:json::array![asset("Vector-Setup-1.5.0-x64.exe"),asset("SHA256SUMS.txt")]};
+    obj["body"] = format!("## Notes\n- {}", "x".repeat(125)).into();
     let parse = |o: &json::JsonValue| stable_release(o.dump().as_bytes());
     let r = parse(&obj).unwrap();
     assert_eq!(r.version, "1.5.0");
     assert!(r.checks.ends_with("SHA256SUMS.txt"));
     assert_eq!(r.bytes, 100);
+    assert_eq!(r.summary, "x".repeat(96));
     assert!(r.installer.ends_with("-x64.exe"));
     obj["assets"][0]["browser_download_url"] = "https://example.org/x".into();
     assert!(matches!(parse(&obj), Err(UpdateError::Redirect)));

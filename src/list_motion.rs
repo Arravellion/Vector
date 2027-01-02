@@ -15,6 +15,8 @@ impl App {
         if !self.search.valid
             || !self.animate
             || self.p.v[23] != 0
+            || self.motion.is_some()
+            || self.closing.is_some()
             || self.settings_open
             || self.privacy
             || self.preview
@@ -105,7 +107,9 @@ impl App {
         self.transitions
             .retain(|t| !matches!(t.effect,Effect::Hover(h) if h.row().is_some()));
         let Some(new) = self.snapshot(w) else { return };
-        if old.dpi == new.dpi && SetTimer(w, 6, self.frame_ms(), None) != 0 {
+        if old.dpi == new.dpi
+            && (!self.transitions.is_empty() || SetTimer(w, 6, self.frame_ms(), None) != 0)
+        {
             self.list_motion = Some(ListMotion {
                 old,
                 new,

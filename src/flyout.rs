@@ -67,6 +67,9 @@ impl Flyout {
                     ("#link", t("Links", "Tautan")),
                     ("#color", t("Colors", "Warna")),
                     ("#code", t("Code", "Kode")),
+                    ("#email", "Email"),
+                    ("#temporary", t("Temporary", "Sementara")),
+                    ("#sensitive", t("Sensitive", "Sensitif")),
                     ("#pin", t("Favorites", "Favorit")),
                     ("#duplicate", t("Duplicates", "Duplikat")),
                     ("#large", t("Large clips", "Item besar")),
@@ -120,6 +123,7 @@ impl Flyout {
         }
         if kind == PanelMenu::Filter {
             let mut cache = SearchCache::default();
+            cache.fuzzy_enabled = a.p.fuzzy;
             let query = String::from_utf16_lossy(&a.query);
             for (_, entries) in &mut groups {
                 for (tag, name) in entries {
@@ -246,7 +250,7 @@ impl Flyout {
             g.text(204, 176, 145, 12, SUB, a.p.tr("TYPE", "JENIS"));
             for (i, (tag, name)) in self.groups[0].1.iter().enumerate() {
                 let active = if i == 0 {
-                    !q.split_whitespace().any(|s| s.starts_with(['#', '+', '@']))
+                    !q.split_whitespace().any(|s| facet(s) != 0)
                 } else {
                     q.split_whitespace().any(|s| s == tag)
                 };
@@ -324,7 +328,7 @@ impl Flyout {
             } else {
                 self.kind == PanelMenu::Filter
                     && if tag.is_empty() {
-                        !q.split_whitespace().any(|s| s.starts_with(['#', '+', '@']))
+                        !q.split_whitespace().any(|s| facet(s) != 0)
                     } else {
                         q.split_whitespace().any(|s| s == tag)
                     }
@@ -395,6 +399,9 @@ impl App {
         self.end_edit(w);
         self.list_motion = None;
         self.hover(w, Hit::None);
+        self.transitions
+            .retain(|t| !matches!(t.effect, Effect::Menu(_) | Effect::Reveal));
+        self.transition(w, Effect::Reveal, 0., 1., 100.);
         self.fly = Some(Flyout::new(kind, self));
         SetCursor(LoadCursorW(nil(), IDC_HAND));
         InvalidateRect(w, nil(), 0);

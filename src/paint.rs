@@ -197,6 +197,35 @@ impl Canvas {
             bottom: px(y + h, self.5),
         }
     }
+    // Borrow the live window class icon. Never load an executable or message another UI thread.
+    fn source_icon(&self, c: &Clip, y: i32) -> bool {
+        let Some((window, pid)) = c.origin else {
+            return false;
+        };
+        unsafe {
+            let hwnd = window as HWND;
+            let mut current = 0;
+            if GetWindowThreadProcessId(hwnd, &mut current) == 0 || current != pid {
+                return false;
+            }
+            let icon = GetClassLongPtrW(hwnd, GCLP_HICON) as HICON;
+            if icon.is_null() {
+                return false;
+            }
+            let r = self.physical(34, y + 19, 22, 22);
+            DrawIconEx(
+                self.0,
+                r.left,
+                r.top,
+                icon,
+                r.right - r.left,
+                r.bottom - r.top,
+                0,
+                nil(),
+                DI_NORMAL,
+            ) != 0
+        }
+    }
     fn thumb(&self, c: &Clip, y: i32) {
         unsafe {
             let mut cache = self.6.borrow_mut();

@@ -1,6 +1,6 @@
 [package]
 name="vector-clip"
-version="1.5.0"
+version="1.6.0"
 edition="2021"
 license="MIT"
 description="A lightweight Windows clipboard manager for text, images, files and videos"
@@ -11,7 +11,7 @@ json="0.12.4"
 png="0.18"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys={version="0.59",features=["Win32_System_RemoteDesktop","Win32_System_Time","Win32_System_Ole","Win32_System_Com","Win32_Networking_WinInet","Win32_Foundation","Win32_Graphics_Gdi","Win32_System_DataExchange","Win32_System_Memory","Win32_System_LibraryLoader","Win32_System_Threading","Win32_Security_Cryptography","Win32_UI_WindowsAndMessaging","Win32_UI_Input_KeyboardAndMouse","Win32_UI_Shell","Win32_UI_Accessibility","Win32_UI_Shell_Common","Win32_UI_HiDpi","Win32_UI_Controls","Win32_System_Registry","Win32_System_ProcessStatus","Win32_System_Diagnostics_Debug"]}
+windows-sys={version="0.59",features=["Win32_System_SystemInformation","Win32_System_RemoteDesktop","Win32_System_Time","Win32_System_Ole","Win32_System_Com","Win32_Networking_WinInet","Win32_Foundation","Win32_Graphics_Gdi","Win32_System_DataExchange","Win32_System_Memory","Win32_System_LibraryLoader","Win32_System_Threading","Win32_Security_Cryptography","Win32_UI_WindowsAndMessaging","Win32_UI_Input_KeyboardAndMouse","Win32_UI_Shell","Win32_UI_Accessibility","Win32_UI_Shell_Common","Win32_UI_HiDpi","Win32_UI_Controls","Win32_System_Registry","Win32_System_ProcessStatus","Win32_System_Diagnostics_Debug"]}
 
 [profile.release]
 lto=true

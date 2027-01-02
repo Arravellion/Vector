@@ -91,10 +91,54 @@ impl App {
             ),
         ]
     }
+    fn cache_kib(&self) -> usize {
+        let bytes = SURFACE.with(|s| {
+            s.try_borrow()
+                .ok()
+                .and_then(|slot| {
+                    slot.as_ref()
+                        .map(|c| c.6.borrow().0.iter().map(|t| t.bgra.len()).sum::<usize>())
+                })
+                .unwrap_or(0)
+        });
+        (bytes
+            + self
+                .file_details
+                .iter()
+                .filter_map(|f| f.thumb.as_ref())
+                .map(|c| c.data.len())
+                .sum::<usize>())
+        .div_ceil(1024)
+    }
     fn draw_diag(&self, g: &Canvas) {
         let t = |en, id| self.p.tr(en, id);
         g.text(20, 61, 380, 12, SUB, t("SYSTEM STATUS", "STATUS SISTEM"));
-        g.text(20, 174, 380, 12, SUB, t("RESOURCES", "SUMBER DAYA"));
+        g.text(20, 174, 158, 12, SUB, t("RESOURCES", "SUMBER DAYA"));
+        let cache = (g.6.borrow().0.iter().map(|t| t.bgra.len()).sum::<usize>()
+            + self
+                .file_details
+                .iter()
+                .filter_map(|f| f.thumb.as_ref())
+                .map(|c| c.data.len())
+                .sum::<usize>())
+        .div_ceil(1024);
+        g.draw(
+            Area(178, 174, 215, 19),
+            12,
+            SUB,
+            &format!(
+                "{} KiB  /  {}",
+                cache,
+                if !self.animate || self.p.v[23] == 1 {
+                    "Off"
+                } else if self.p.v[23] == 2 {
+                    "Light"
+                } else {
+                    "Full"
+                }
+            ),
+            DT_RIGHT,
+        );
         for (j, (label, val)) in self.metrics().iter().enumerate() {
             let y = if j < 4 {
                 81 + j as i32 * 23
@@ -154,6 +198,7 @@ impl App {
                 }
                 s.push_str("\r\n");
                 s.push_str(shortcut::diagnostic(false));
+                s.push_str(&format!("\r\nPreview KiB: {}\r\nMotion: {}\r\nUpdate error: {}\r\nLast successful check (Unix): {}",self.cache_kib(),self.animate && self.p.v[23]!=1,self.update_error,self.last_checked.unwrap_or_default()));
                 self.status = if Clip::new(
                     13,
                     wide(&s).into_iter().flat_map(u16::to_le_bytes).collect(),

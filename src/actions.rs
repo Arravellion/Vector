@@ -184,7 +184,7 @@ impl App {
         }
         let Some(c) = self.h.0.iter().find(|c| match id {
             30 => true,
-            31 => c.pin,
+            31 => c.pin && self.h.0.iter().filter(|v| v.pin).all(|v| v.rank >= c.rank),
             32 => c.format == 13,
             33 => c.format == 8,
             _ => false,
@@ -204,6 +204,135 @@ impl App {
             if SetTimer(w, 2, 20, None) != 0 {
                 self.pending = 30;
             }
+        }
+    }
+}
+
+// A manual queue holds weak references and never registers a background hotkey.
+#[derive(Default)]
+struct ManualQueue {
+    items: std::collections::VecDeque<Weak<Payload>>,
+    total: usize,
+    target: HWND,
+}
+impl App {
+    fn queue_focus(&mut self) {
+        if self.manual.items.is_empty() {
+            return;
+        }
+        if self.target != self.manual.target
+            || self.privacy
+            || self.locked
+            || self.paused
+            || self.private_session
+        {
+            self.manual = ManualQueue::default();
+            return;
+        }
+        if let Some(pos) = self.list().iter().position(|&i| {
+            let c = &self.h.0[i];
+            !c.private && !c.pin && self.manual.items[0].as_ptr() == Arc::as_ptr(&c.data)
+        }) {
+            self.pos = pos;
+            self.clamp()
+        } else {
+            self.manual = ManualQueue::default()
+        }
+    }
+    unsafe fn arm_queue(&mut self, w: HWND) {
+        if self.target.is_null()
+            || self.target == w
+            || self.job.is_some()
+            || self.private_session
+            || self.privacy
+            || self.paused
+        {
+            return;
+        }
+        let Some(items) = self
+            .selection
+            .ordered(&self.h, true)
+            .filter(|v| !v.is_empty())
+        else {
+            self.status = self
+                .p
+                .tr("Select non-sensitive clips", "Pilih item non-sensitif");
+            return;
+        };
+        self.manual = ManualQueue {
+            target: self.target,
+            total: items.len(),
+            items: items.iter().map(|c| Arc::downgrade(&c.data)).collect(),
+        };
+        self.selection = Selection::default();
+        self.query.clear();
+        self.only = false;
+        self.clamp();
+        self.queue_focus();
+        self.copied = false;
+        self.status = "";
+    }
+    unsafe fn clipboard_tool(&mut self, w: HWND, id: usize) {
+        let Some(&i) = self.list().get(self.pos) else {
+            return;
+        };
+        let c = &self.h.0[i];
+        if (91..=95).contains(&id) || id == 97 {
+            if c.pin || self.job.is_some() {
+                return;
+            }
+            if self.p.remember && !self.private_session && purge_session().is_none() {
+                self.status = self
+                    .p
+                    .tr("Cannot clear checkpoint", "Gagal menghapus cadangan sesi");
+                return;
+            }
+            self.h.0[i].until = match id {
+                95 => None,
+                94 => Some(u64::MAX),
+                97 => Some(now() + 900),
+                _ => Some(now() + [30, 60, 300][id - 91]),
+            };
+            self.checkpoint(w, false);
+            self.search.valid = false;
+            self.expiry(w);
+            self.status = self
+                .p
+                .tr("History expiry updated", "Masa simpan diperbarui");
+            return;
+        }
+        if c.private {
+            return;
+        }
+        let Some(raw) = c.full_text() else { return };
+        if id == 90 {
+            let link = raw.trim();
+            if (link.starts_with("https://") || link.starts_with("http://"))
+                && !link.contains(char::is_whitespace)
+                && link.len() < 2048
+                && !link.contains(['"', '\\'])
+            {
+                open_file(w, link);
+            }
+            return;
+        }
+        let mut time = zeroed();
+        windows_sys::Win32::System::SystemInformation::GetLocalTime(&mut time);
+        let txt = expand_template(
+            &raw,
+            &format!("{:04}-{:02}-{:02}", time.wYear, time.wMonth, time.wDay),
+            &format!("{:02}:{:02}", time.wHour, time.wMinute),
+        );
+        if Clip::new(
+            13,
+            wide(&txt).into_iter().flat_map(u16::to_le_bytes).collect(),
+        )
+        .is_some_and(|c| write(w, &c))
+        {
+            self.own = GetClipboardSequenceNumber();
+            self.copied = SetTimer(w, 18, 1000, None) != 0;
+        } else {
+            self.status = self.p.tr("Copy failed", "Gagal menyalin")
         }
     }
 }

@@ -16,6 +16,7 @@ include!("images.rs");
 include!("payload.rs");
 include!("cache.rs");
 include!("tools.rs");
+include!("refine.rs");
 include!("selection.rs");
 include!("preferences.rs");
 include!("release.rs");
@@ -39,6 +40,10 @@ struct Clip {
     alias: Option<Arc<str>>,
     custom: Option<Arc<str>>,
     created: u64,
+    until: Option<u64>,
+    rank: u8,
+    #[cfg(windows)]
+    origin: Option<(usize, u32)>,
     private: bool,
     copies: u32,
     source: Option<Arc<str>>,
@@ -101,6 +106,10 @@ impl Clip {
             custom: None,
             private: format == 13 && sensitive(&label),
             created: now(),
+            until: None,
+            rank: 0,
+            #[cfg(windows)]
+            origin: None,
             label: label.into(),
             pin: false,
         })
@@ -150,9 +159,14 @@ impl History {
             return false;
         }
         if let Some(i) = duplicate {
+            if self.0[i].pin {
+                self.arrange(i, i);
+            }
             let old = self.0.remove(i);
+            clip.rank = old.rank;
             clip.copies = old.copies.saturating_add(1);
             clip.pin = old.pin;
+            clip.until = old.until;
             clip.collection = old.collection;
             clip.alias = old.alias;
             clip.custom = old.custom;
@@ -179,9 +193,16 @@ impl History {
             b"VCP2"
         }
         .to_vec();
-        for c in &self.0 {
+        let slots = if session {
+            (0..self.0.len()).collect()
+        } else {
+            self.pinned_indices()
+        };
+        for i in slots {
+            let c = &self.0[i];
             if session {
                 if c.pin
+                    || c.until.is_some()
                     || c.private
                     || !matches!(c.format, 8 | 13)
                     || b.len() + 14 + c.data.len() > 4 * MB

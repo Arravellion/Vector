@@ -1,7 +1,9 @@
 fn facet(token: &str) -> u8 {
     match token {
         "#image" | "#file" | "#video" | "#text" => 1,
-        "#link" | "#code" | "#color" => 2,
+        "#link" | "#code" | "#color" | "#email" => 2,
+        "#temporary" => 10,
+        "#sensitive" => 11,
         "#today" | "#week" | "#yesterday" => 3,
         "#work" | "#ideas" | "#personal" => 4,
         "#duplicate" => 6,

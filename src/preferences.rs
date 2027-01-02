@@ -11,7 +11,7 @@ const SIZES: [usize; 4] = [48, 4, 8, 16];
 const SINGLE: [usize; 5] = [40, 1, 4, 8, 16];
 const TIMEOUT: [u64; 4] = [0, 15, 60, 720];
 const OPTIONS: [usize; 24] = [
-    4, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 3, 4, 5, 4, 1, 1, 4, 2, 2, 2, 2, 2,
+    4, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 3, 4, 5, 4, 1, 1, 4, 2, 2, 2, 2, 3,
 ];
 #[derive(Clone, Default, PartialEq, Debug)]
 struct Prefs {
@@ -217,11 +217,11 @@ mod pref_tests {
 
 fn menu_items(page: usize) -> &'static [usize] {
     match page {
-        0 => &[5, 0, 1, 2, 3, 4, 37, 47, 31],
-        1 => &[6, 7, 8, 9, 10, 11, 38, 40, 41, 43, 30],
-        2 => &[12, 13, 14, 15, 36, 16, 17],
+        0 => &[5, 0, 47, 1, 2, 3, 4, 37, 31],
+        1 => &[43, 6, 7, 8, 9, 38, 40, 41, 30],
+        2 => &[12, 13, 14, 15, 36, 16, 17, 10, 11],
         3 => &[18, 19, 20, 21, 22, 23, 44, 45, 39, 34],
-        _ => &[24, 25, 33, 35, 46, 42, 28, 29],
+        _ => &[24, 25, 33, 35, 46, 48, 42, 28, 29],
     }
 }
 fn menu_height(page: usize) -> i32 {
@@ -327,6 +327,8 @@ fn reduced_motion_keeps_old_preferences() {
     let old = p.bytes();
     assert_eq!(Prefs::parse(&old).unwrap().v[23], 0);
     p.v[23] = 1;
+    assert_eq!(Prefs::parse(&p.bytes()), Some(p.clone()));
+    p.v[23] = 2;
     assert_eq!(Prefs::parse(&p.bytes()), Some(p));
     assert_eq!(menu_items(3).last(), Some(&34));
 }

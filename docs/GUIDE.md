@@ -2,7 +2,15 @@
 
 A local clipboard manager for 64-bit Windows 10 and 11. It uses Rust and Win32/GDI and is based on the VaultClip functions by awmhathif (MIT). The dark panel uses an orange accent (#FF7733), category icons and monospaced metadata. It does not require a background service, WebView, or .NET.
 
-## VECTOR 1.5.0
+## VECTOR 1.6.0
+
+- Choose Display → Animation → Full, Light or Off. Light keeps control fades and skips panel and list movement. Windows reduced motion takes precedence. Return to Full or Off before downgrading to 1.5.0 so the older settings reader accepts the saved mode.
+- Ctrl+Shift+Enter pastes a text clip as plain text. Ctrl+click unpinned clips in order, then press Ctrl+Shift+Q. Press Enter to use the current clip. Open Win+V in the same destination for the next clip. Esc in the panel cancels the manual queue. Changing the target cancels it on reopen. Private sessions, Pause and recognized sensitive clips block this feature. Ctrl+Enter still runs the automatic sequence.
+- Right-click or choose ⋯ → History expiry on an unpinned clip. Choose 30 seconds, 1, 5 or 15 minutes, Until exit or Default. A shorter global expiry still applies. Temporary entries stay out of encrypted history. Pinning removes the deadline. Expiry affects VECTOR history only. The Windows clipboard, original files and exports are separate.
+- Pin text containing `{{date}}` or `{{time}}` and choose Copy expanded template in the text tools. This uses local time in YYYY-MM-DD and HH:mm format. The template stays unchanged. Open link launches an HTTP or HTTPS address in your default browser.
+- Search with #email or #temporary. #sensitive shows recognized items only when masking is disabled. Press F3 to inspect a clip. When source names are enabled, eligible rows can show a live source window icon. A type icon appears if the window no longer supplies an icon. In Favorites, F2 edits the current label. The gear always opens Settings.
+- About shows the version and size of a newer release. Hover over Release notes for a summary when available. Cancel requests stop at the next transfer checkpoint. Skip this version removes the staged download after confirmation and suppresses scheduled downloads for that version. A manual check overrides the skip. Transient scheduled check failures get one additional attempt after 15 minutes, deferred while the panel is visible.
+- The 0% CPU and 2 MiB private working set goals refer to a hidden, quiet panel with a small history. Use Measure-Vector.ps1 to measure the actual process. Large clipboard payloads, previews and transfers increase resource usage.
 
 - If an older version reports **Check failed**, quit it and install the current release manually once. About checks the stable GitHub release API and displays download progress or a specific failure. If access is limited, wait before retrying. Use Release notes to inspect the published files. Install now requires confirmation. Save important clips first.
 - Quick Paste is optional. With the panel hidden, Ctrl+Alt+1 through 4 paste the first matching history entry in these categories — any, favorite, text and image. These shortcuts replace the clipboard and paste directly. Pause, private sessions and recognized sensitive entries prevent this action.
@@ -59,7 +67,7 @@ With no selection, Ctrl+Enter uses the highlighted clip and preselects the next 
 - **F4** hides the panel contents and pauses capture until you press F4 again or exit VECTOR. The previous pause preference still applies. Windows history remains independent.
 - Combine keywords with **#image**, **#text**, **#link** and **#pin**. Tab opens Favorites.
 - **F2 → About → Updates** checks immediately. In manual mode, Open takes you to the latest release.
-- Panel motion respects Windows animation settings. The entrance lasts 140 ms. Esc and the close button fade the panel out in 120 ms. Paste hides it immediately. Choose F2 → Display → Reduce motion to skip entrance and hover effects.
+- Panel motion respects Windows animation settings. Full mode uses a 115 ms entrance and an 85 ms fade on dismissal. Paste hides the panel immediately. Choose Display → Animation → Off to skip the transitions.
 
 
 Pause stops VECTOR from recording new items until you choose Resume. The Favorites tab shows only pinned items. Choose Pin or Unpin to change an item's status. The × on a row deletes the item. The × in the header hides the panel. Open Settings with F2.
@@ -91,7 +99,7 @@ New profiles open centered on the active monitor. Upgrading keeps the saved posi
 Click a row to change an option. Tab or the left and right arrow keys move between categories. ↑ and ↓ select a row, Enter changes an option, and Esc goes back. Settings are saved immediately to %LOCALAPPDATA%\RelayClip\settings.dat.
 
 - Umum (General) — four global shortcut options, automatic paste, background startup through the current Windows account's Run entry, system sounds, Pause and language. Shortcuts that are already in use are skipped when you change the option.
-- Privasi (Privacy) — open Windows clipboard settings, hide selected previews, choose which formats are recorded, edit exclude.txt (UTF-8, one executable name per line, save it, then reopen the panel), or clear regular items or all active items. Filtering depends on identifying the source app. Masking does not prevent recording or pasting.
+- Privasi (Privacy) — open Windows clipboard settings, hide selected previews, choose which formats are recorded, or edit exclude.txt (UTF-8, one executable name per line, save it, then reopen the panel). Clear commands are under Data. Filtering depends on identifying the source app. Masking does not prevent recording or pasting.
 - Data — 10, 20, or 25 items; 4, 8, 16 or 48 MiB total, with 1, 4, 8, 16 or 40 MiB per copy; and expiration after 15 minutes, 1 hour, 12 hours, or never. The smallest limit applies. Options that would affect pinned items are skipped.
 - Cadangan lokal (Local backup) — save encrypted pins to pins.backup in the data folder. Restore replaces the entire active history. Use the same Windows account on the same computer. Backups remain after Hapus semua item (Clear all items). Delete the backup file too if it is no longer needed.
 - Tampilan (Display) — position, behavior when focus changes, always-on-top, RAM samples, and thumbnails. The focus behavior and always-on-top options can be set separately. Settings remain open when focus changes.

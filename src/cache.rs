@@ -53,6 +53,9 @@ impl SearchCache {
                 "#week" => {
                     (today - (today + 3).rem_euclid(7)..=today).contains(&local_day(c.created))
                 }
+                "#email" => c.format == 13 && email_match(&c.label),
+                "#sensitive" => c.private,
+                "#temporary" => c.until.is_some(),
                 "#large" => c.format != FILES && c.data.len() >= MB,
                 "#duplicate" => c.copies > 1,
                 _ if q.starts_with("app:") && q.len() > 4 => c
@@ -96,6 +99,9 @@ impl SearchCache {
                 }
             })
         });
+        if only {
+            self.result.sort_by_key(|&i| h.0[i].rank);
+        }
         self.folded = folded;
         self.key.clear();
         self.key.extend_from_slice(query);
@@ -189,7 +195,7 @@ impl MiniCache {
                 bgra,
             })
         })??;
-        self.0.truncate(5);
+        self.0.truncate(ROWS - 1);
         self.0.insert(0, mini);
         self.0.first()
     }
@@ -214,7 +220,7 @@ mod cache_tests {
             assert_eq!(t.bgra[0], i);
             assert_eq!((t.width, t.height), (1, 2));
         }
-        assert_eq!(c.0.len(), 6);
+        assert_eq!(c.0.len(), ROWS);
         let last = clips.pop().unwrap();
         drop(clips);
         c.get(&last);

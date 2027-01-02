@@ -44,7 +44,10 @@ impl App {
             if removed {
                 let _ = purge_session();
             }
-            if !(self.locked && self.p.clear_lock) && self.h.0.iter().any(|c| !c.pin && !c.private)
+            if !(self.locked && self.p.clear_lock)
+                && self.h.0.iter().any(|c| {
+                    !c.pin && !c.private && c.until.is_none() && matches!(c.format, 8 | 13)
+                })
             {
                 SetTimer(w, 19, 2500, None);
             }

@@ -55,7 +55,7 @@ impl App {
                 self.transition(w, Effect::Hover(old), 1., 0., 105.);
             }
             if h.clickable() {
-                self.transition(w, Effect::Hover(h), 0., 1., 85.);
+                self.transition(w, Effect::Hover(h), 0., 1., 96.);
             }
             if self.hint {
                 InvalidateRect(w, nil(), 0);
@@ -229,8 +229,7 @@ impl App {
                     {
                         if src != dest && self.h.0[dest].pin {
                             let mut next = self.h.clone();
-                            let item = next.0.remove(src);
-                            next.0.insert(dest, item);
+                            next.arrange(src, dest);
                             self.begin_io(w, DiskOp::Save, next);
                         }
                     }
@@ -304,7 +303,10 @@ impl App {
                     let before = rows(self, id).2;
                     self.change(w, id);
                     let after = rows(self, id).2;
-                    if before != after {
+                    if before != after
+                        && (after == self.p.tr("Off", "Nonaktif")
+                            || after == self.p.tr("On", "Aktif"))
+                    {
                         let on = after == self.p.tr("On", "Aktif");
                         self.transition(
                             w,
@@ -315,6 +317,10 @@ impl App {
                         );
                     }
                 }
+            }
+            Hit::More(i) => {
+                self.pos = self.top + i;
+                PostMessageW(w, WM_CONTEXTMENU, w as usize, -1);
             }
             Hit::Pin(i) | Hit::Delete(i) | Hit::Paste(i) => {
                 self.pos = self.top + i;
@@ -352,6 +358,8 @@ impl App {
 enum Effect {
     Hover(Hit),
     Menu(Pick),
+    Reveal,
+    Focus,
     Switch(usize, usize),
     Tabs(bool),
 }
@@ -380,16 +388,24 @@ impl App {
     unsafe fn transition(&mut self, w: HWND, key: Effect, from: f32, to: f32, ms: f32) {
         let old = self.level(key, from);
         self.transitions.retain(|t| t.effect != key);
-        if !self.animate || self.p.v[23] != 0 || MOVING.get().is_some() || old == to {
+        if !self.animate || self.p.v[23] == 1 || MOVING.get().is_some() || old == to {
             return;
         }
-        if self.transitions.is_empty() && SetTimer(w, 6, self.frame_ms(), None) == 0 {
+        if self.transitions.is_empty()
+            && self.list_motion.is_none()
+            && SetTimer(w, 6, self.frame_ms(), None) == 0
+        {
             return;
         }
         self.transitions.push(Tween {
             effect: key,
             start: std::time::Instant::now(),
-            duration: ms / 1000.,
+            duration: ms / 1000.
+                * if matches!(key, Effect::Hover(_) | Effect::Menu(_) | Effect::Focus) {
+                    (old - to).abs().max(0.35)
+                } else {
+                    1.
+                },
             from: old,
             to,
         });
@@ -411,7 +427,8 @@ impl App {
                     };
                     InvalidateRect(w, &r, 0);
                 }
-                Effect::Menu(_) => menu = true,
+                Effect::Menu(_) | Effect::Reveal => menu = true,
+                Effect::Focus => self.redraw_hit(w, Hit::Search),
                 _ => {}
             }
         }

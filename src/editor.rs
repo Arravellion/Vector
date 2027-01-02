@@ -18,7 +18,11 @@ unsafe extern "system" fn edit_proc(
         }
         WM_KEYDOWN => {
             let key = k as u16;
-            if draft == 0 && key == VK_V && down(VK_CONTROL) && down(VK_SHIFT) {
+            if draft == 0
+                && matches!(key, VK_V | VK_RETURN | VK_Q)
+                && down(VK_CONTROL)
+                && down(VK_SHIFT)
+            {
                 PostMessageW(w, EDIT_PASS, k, l);
                 return 0;
             }
@@ -193,6 +197,9 @@ impl App {
             );
         }
         ShowWindow(e, SW_SHOW);
+        if !draft {
+            self.transition(w, Effect::Focus, 0., 1., 110.);
+        }
         SetFocus(e);
         SendMessageW(e, EM_SETSEL, text.len() - 1, (text.len() - 1) as isize);
         InvalidateRect(w, nil(), 0);
@@ -287,6 +294,8 @@ impl App {
     }
     unsafe fn choose_action(&mut self, w: HWND, id: usize) {
         match id {
+            89..=95 | 97 => self.clipboard_tool(w, id),
+            96 => self.arm_queue(w),
             54..=58 => {
                 let Some(&i) = self.list().get(self.pos) else {
                     return;
@@ -463,6 +472,7 @@ impl App {
                                     return;
                                 }
                                 c.pin = true;
+                                c.until = None;
                             }
                         }
                         if self.job.is_none() {
@@ -539,7 +549,7 @@ impl App {
                     return;
                 };
                 let mut h = self.h.clone();
-                h.0.swap(i, j);
+                h.arrange(i, j);
                 self.pos = if id == 12 { self.pos - 1 } else { self.pos + 1 };
                 self.begin_io(w, DiskOp::Save, h);
             }
@@ -661,7 +671,19 @@ unsafe fn popup(w: HWND, l: isize) {
                         menu_label(sub, 0, 82, "Format JSON");
                         menu_label(sub, 0, 83, "Minify JSON");
                     }
+                    if !c.private && (c.label.contains("{{date}}") || c.label.contains("{{time}}"))
+                    {
+                        menu_label(
+                            sub,
+                            0,
+                            89,
+                            p.tr("Copy expanded template", "Salin hasil templat"),
+                        );
+                    }
                     if is_link(&c.label) {
+                        if !c.private {
+                            menu_label(sub, 0, 90, p.tr("Open link", "Buka tautan"));
+                        }
                         menu_label(sub, 0, 84, p.tr("Copy domain", "Salin domain"));
                     }
                     if c.label.starts_with("mailto:") {
@@ -758,6 +780,25 @@ unsafe fn popup(w: HWND, l: isize) {
                 }
             }
             if !c.pin {
+                let expiry = CreatePopupMenu();
+                if !expiry.is_null() {
+                    for (id, label) in [
+                        (91, "30 s"),
+                        (92, "1 min"),
+                        (93, "5 min"),
+                        (97, "15 min"),
+                        (94, p.tr("Until exit", "Sampai keluar")),
+                        (95, p.tr("Default", "Bawaan")),
+                    ] {
+                        menu_label(expiry, 0, id, label);
+                    }
+                    menu_label(
+                        menu,
+                        MF_POPUP,
+                        expiry as usize,
+                        p.tr("History expiry", "Masa simpan"),
+                    );
+                }
                 add(14, p.tr("Select    Ctrl+Click", "Pilih    Ctrl+Klik"));
             }
             if c.source.is_some() && !(c.private && a.p.v[6] == 0) {
@@ -769,6 +810,13 @@ unsafe fn popup(w: HWND, l: isize) {
                     p.tr(
                         "Paste in order    Ctrl+Enter",
                         "Tempel berurutan    Ctrl+Enter",
+                    ),
+                );
+                add(
+                    96,
+                    p.tr(
+                        "Manual queue   Ctrl+Shift+Q",
+                        "Antrean manual   Ctrl+Shift+Q",
                     ),
                 );
                 add(17, p.tr("Delete selection", "Hapus pilihan"));

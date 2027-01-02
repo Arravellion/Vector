@@ -7,7 +7,7 @@
 
 # VECTOR
 
-**v1.5.0** · Check for releases in **F2 → About**. Combine filters, label favorites and format JSON from the clip menu. See [what changed](CHANGELOG.md).
+**v1.6.0** · Choose **Display → Animation → Light** for control fades without panel or list motion. Use **⋯** to set a history deadline or expand a template. See [what changed](CHANGELOG.md).
 
 Double-click the logo area to center the panel. Press **F5** to inspect clipboard and shortcut status. Use **Shift+click** for a range or **Ctrl+Z** to restore a recent clear.
 
@@ -86,7 +86,9 @@ Try `@explorer #video` for Explorer videos or `~clpm` to find “Clipboard Manag
 | **Space** or **F3** | Preview a clip outside the search field |
 | **Ctrl + Enter** | Paste selected clips in selection order |
 | **F3** then **Space** | Play a local video using its associated Windows player |
-| **F2** | Open settings |
+| **Ctrl + Shift + Enter** | Paste plain text |
+| **Ctrl + Shift + Q** | Queue selected items, then press Enter and reopen with Win + V for the next item |
+| **F2** | Rename a selected favorite in Favorites, otherwise open Settings |
 | **F5** · **F6** | Open Diagnostics and sample CPU and RAM · reconnect shortcuts |
 | **Ctrl + Enter** · **Esc** | Paste an edited draft · cancel editing |
 

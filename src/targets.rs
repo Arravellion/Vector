@@ -19,6 +19,7 @@ enum Hit {
     Tab(usize),
     Setting(usize),
     Paste(usize),
+    More(usize),
     Pin(usize),
     Delete(usize),
 }
@@ -60,13 +61,14 @@ impl Hit {
                 menu_height(page),
             ),
             Self::Paste(j) => Area(14, 136 + ROW_H * j as i32, 294, ROW_H - 1),
-            Self::Pin(j) => Area(308, 149 + ROW_H * j as i32, 58, 34),
+            Self::Pin(j) => Area(308, 149 + ROW_H * j as i32, 28, 34),
+            Self::More(j) => Area(337, 149 + ROW_H * j as i32, 29, 34),
             Self::Delete(j) => Area(368, 149 + ROW_H * j as i32, 34, 34),
         }
     }
     fn row(self) -> Option<usize> {
         match self {
-            Self::Paste(j) | Self::Delete(j) | Self::Pin(j) => Some(j),
+            Self::More(j) | Self::Paste(j) | Self::Delete(j) | Self::Pin(j) => Some(j),
             _ => None,
         }
     }
@@ -123,7 +125,7 @@ impl View {
         } else if y < FOOT {
             let j = ((y - 136) / ROW_H) as usize;
             if j < self.rows {
-                for h in [Paste(j), Pin(j), Delete(j)] {
+                for h in [Paste(j), Pin(j), More(j), Delete(j)] {
                     if inside(h) {
                         return h;
                     }
@@ -190,6 +192,7 @@ mod target_tests {
         for (x, y, h) in [
             (20, 160, Paste(0)),
             (311, 170, Pin(0)),
+            (350, 170, More(0)),
             (379, 170, Delete(0)),
             (367, 170, None),
             (373, 137, None),
