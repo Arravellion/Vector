@@ -202,6 +202,7 @@ impl App {
             true
         });
         if self.h.0.len() != old {
+            self.checkpoint(w, true);
             self.search.valid = false;
         }
         if let Some(delay) = next {
@@ -218,15 +219,13 @@ impl App {
         self.transitions.clear();
         self.settings_open = on;
         self.preview = false;
-        if on && self.page == 4 {
-            self.ram = unsafe { memory() };
-        }
+
         self.status = "";
         self.confirm = false;
         self.ask = None;
         self.option = None;
         self.pointer.hot = Hit::None;
-        self.cursor = if self.page == 4 { 4 } else { 0 };
+        self.cursor = if self.page == 4 { 2 } else { 0 };
     }
     unsafe fn change(&mut self, w: HWND, i: usize) {
         if self.ask != Some(i) && self.ask.is_some() {
@@ -234,6 +233,30 @@ impl App {
         }
         if !matches!(i, 0 | 12..=15 | 18 | 31) {
             self.option = None;
+        }
+        if i == 47 {
+            let Some(flag) = auxiliary("quick.on") else {
+                return;
+            };
+            if self.quick {
+                if !flag.exists() || fs::remove_file(flag).is_ok() {
+                    quick_keys(w, false);
+                    self.quick = false;
+                }
+            } else if quick_keys(w, true) {
+                if flag.parent().is_some_and(|d| fs::create_dir_all(d).is_ok())
+                    && fs::write(flag, []).is_ok()
+                {
+                    self.quick = true;
+                } else {
+                    quick_keys(w, false);
+                }
+            } else {
+                self.status = self.p.tr("Shortcut in use", "Pintasan sedang dipakai");
+                return;
+            }
+            self.status = if self.quick { "Ctrl+Alt+1–4" } else { "" };
+            return;
         }
         if i == 42 {
             PostMessageW(w, WM_KEYDOWN, VK_F5 as _, 0);
@@ -311,6 +334,7 @@ impl App {
                 self.status = self.p.tr("Cannot clear session", "Gagal menghapus sesi");
                 return;
             }
+            KillTimer(w, 19);
             self.private_session = !self.private_session;
             self.h.clear_unpinned();
             self.search.valid = false;
@@ -364,6 +388,9 @@ impl App {
                 return;
             }
             self.p = next;
+            if i == 36 {
+                self.checkpoint(w, false);
+            }
             self.search.valid = false;
             self.clamp();
             return;
@@ -470,6 +497,7 @@ impl App {
                 }
                 12 | 13 => {
                     self.h.fit(&self.p);
+                    self.checkpoint(w, true);
                     self.search.valid = false
                 }
                 21 if n == 1 => self.ram = memory(),
@@ -481,7 +509,21 @@ impl App {
             return;
         }
         let ok = match i {
-            33 if self.newer || self.ready => open_file(w, RELEASES),
+            46 => open_file(w, RELEASES),
+            33 if self.ready && auto_enabled() => {
+                if confirmed {
+                    self.restart_update = true;
+                    PostMessageW(w, WM_CLOSE, 0, 0);
+                } else {
+                    self.ask = Some(33);
+                    self.status = self.p.tr(
+                        "Restart? Pin important clips first",
+                        "Mulai ulang? Pin item penting dulu",
+                    );
+                }
+                return;
+            }
+            33 if self.newer && !auto_enabled() => open_file(w, RELEASES),
             33 => {
                 self.check_updates(w, true);
                 return;
@@ -531,6 +573,8 @@ impl App {
             }),
             10 => {
                 self.h.clear_unpinned();
+                self.checkpoint(w, true);
+                self.selection = Selection::default();
                 true
             }
             11 => {
@@ -610,16 +654,14 @@ impl App {
                         let old = self.page;
                         self.page = (self.page + if k == VK_LEFT as usize { 4 } else { 1 }) % 5;
                         self.transition(w, Effect::Tabs(true), old as f32, self.page as f32, 150.);
-                        if self.page == 4 {
-                            self.ram = memory();
-                        }
-                        self.cursor = if self.page == 4 { 4 } else { 0 };
+
+                        self.cursor = if self.page == 4 { 2 } else { 0 };
                         self.ask = None;
                         self.option = None;
                         self.status = ""
                     }
                     VK_UP | VK_DOWN => {
-                        let start = if self.page == 4 { 4 } else { 0 };
+                        let start = if self.page == 4 { 2 } else { 0 };
                         let len = menu_items(self.page).len() - start;
                         self.cursor = start
                             + (self.cursor.saturating_sub(start)
@@ -661,7 +703,6 @@ fn exclusion_cache_handles_edit_read_error_and_removal() {
     assert!(cache.names.is_empty());
 }
 const UPDATE_DONE: u32 = WM_APP + 7;
-const RELEASES: &str = "https://github.com/VFadhila97/Vector/releases/latest";
 include!("updater.rs");
 unsafe fn cpu_ticks() -> Option<u64> {
     let (mut a, mut b, mut k, mut u) = (zeroed(), zeroed(), zeroed(), zeroed());

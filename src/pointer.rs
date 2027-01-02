@@ -52,10 +52,10 @@ impl App {
             self.redraw_hit(w, self.pointer.hot);
             let old = self.pointer.hot;
             if old.clickable() {
-                self.transition(w, Effect::Hover(old), 1., 0., 120.);
+                self.transition(w, Effect::Hover(old), 1., 0., 105.);
             }
             if h.clickable() {
-                self.transition(w, Effect::Hover(h), 0., 1., 100.);
+                self.transition(w, Effect::Hover(h), 0., 1., 85.);
             }
             if self.hint {
                 InvalidateRect(w, nil(), 0);
@@ -81,6 +81,8 @@ impl App {
                 return;
             }
             WM_CAPTURECHANGED | WM_CANCELMODE => {
+                self.reorder = None;
+                self.drag_start = None;
                 self.pointer.pressed = Hit::None;
                 if m == WM_CANCELMODE && GetCapture() == w {
                     ReleaseCapture();
@@ -105,6 +107,18 @@ impl App {
                     && down(VK_LBUTTON)
                     && ((x - sx).abs() >= 6 || (y - sy).abs() >= 6)
                 {
+                    if self.only
+                        && !self.private_session
+                        && x >= 0
+                        && x < WIDTH
+                        && y >= 136
+                        && y < FOOT
+                    {
+                        self.reorder = Some(key.clone());
+                        self.drag_start = None;
+                        self.pointer.pressed = Hit::None;
+                        return;
+                    }
                     self.drag_clip = self
                         .h
                         .0
@@ -127,6 +141,9 @@ impl App {
             }
         }
         let h = self.hit_at(x, y);
+        if self.list_motion.is_some() && h.row().is_some() && m == WM_MOUSEMOVE {
+            return;
+        }
         if m == WM_MOUSEMOVE && !self.pointer.tracking {
             let mut t = TRACKMOUSEEVENT {
                 cbSize: size_of::<TRACKMOUSEEVENT>() as _,
@@ -198,6 +215,30 @@ impl App {
             }
             return;
         }
+        if let Some(key) = self.reorder.take() {
+            if GetCapture() == w {
+                ReleaseCapture();
+            }
+            if self.only && !self.private_session && self.job.is_none() {
+                if let Some(dest) = h.row().and_then(|j| self.list().get(self.top + j).copied()) {
+                    if let Some(src) = self
+                        .h
+                        .0
+                        .iter()
+                        .position(|c| c.pin && Arc::as_ptr(&c.data) == key.as_ptr())
+                    {
+                        if src != dest && self.h.0[dest].pin {
+                            let mut next = self.h.clone();
+                            let item = next.0.remove(src);
+                            next.0.insert(dest, item);
+                            self.begin_io(w, DiskOp::Save, next);
+                        }
+                    }
+                }
+            }
+            InvalidateRect(w, nil(), 0);
+            return;
+        }
         let clicked = self.pointer.release(h);
         if GetCapture() == w {
             ReleaseCapture();
@@ -207,6 +248,20 @@ impl App {
             return;
         }
         match clicked {
+            Hit::Chip(i) => {
+                let q = String::from_utf16_lossy(&self.query);
+                self.query = q
+                    .split_whitespace()
+                    .enumerate()
+                    .filter_map(|(j, w)| (j != i).then_some(w))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+                    .encode_utf16()
+                    .collect();
+                self.pos = 0;
+                self.clamp();
+            }
+            Hit::Undo => self.undo_removal(w),
             Hit::Filter => {
                 PostMessageW(w, FILTER_MENU, 0, 0);
             }
@@ -227,7 +282,7 @@ impl App {
                         Effect::Tabs(false),
                         self.only as u8 as f32,
                         (!self.only) as u8 as f32,
-                        150.,
+                        130.,
                     );
                     self.act(w, 7)
                 }
@@ -235,12 +290,10 @@ impl App {
             Hit::Clear if !self.selection.keys.is_empty() => self.remove_selection(w, None),
             Hit::Clear => self.act(w, 4),
             Hit::Tab(i) => {
-                self.transition(w, Effect::Tabs(true), self.page as f32, i as f32, 150.);
+                self.transition(w, Effect::Tabs(true), self.page as f32, i as f32, 130.);
                 self.page = i;
-                if i == 4 {
-                    self.ram = memory();
-                }
-                self.cursor = if i == 4 { 4 } else { 0 };
+
+                self.cursor = if i == 4 { 2 } else { 0 };
                 self.ask = None;
                 self.option = None;
                 self.status = "";
@@ -258,7 +311,7 @@ impl App {
                             Effect::Switch(self.page, i),
                             (!on) as u8 as f32,
                             on as u8 as f32,
-                            140.,
+                            125.,
                         );
                     }
                 }
@@ -330,7 +383,7 @@ impl App {
         if !self.animate || self.p.v[23] != 0 || MOVING.get().is_some() || old == to {
             return;
         }
-        if self.transitions.is_empty() && SetTimer(w, 6, 15, None) == 0 {
+        if self.transitions.is_empty() && SetTimer(w, 6, self.frame_ms(), None) == 0 {
             return;
         }
         self.transitions.push(Tween {
@@ -374,7 +427,29 @@ impl App {
         }
         self.transitions
             .retain(|t| t.start.elapsed().as_secs_f32() < t.duration);
-        if self.transitions.is_empty() {
+        if let Some(m) = &self.list_motion {
+            let d = client_scale(w);
+            let r = RECT {
+                left: 0,
+                top: px(136, d),
+                right: px(WIDTH, d),
+                bottom: px(FOOT, d),
+            };
+            InvalidateRect(w, &r, 0);
+            if m.start.elapsed().as_millis() >= 170 {
+                self.list_motion = None;
+                let mut pt = zeroed();
+                if GetCursorPos(&mut pt) != 0 && WindowFromPoint(pt) == w {
+                    ScreenToClient(w, &mut pt);
+                    let h = self.hit_at(units(pt.x, d), units(pt.y, d));
+                    if h.row().is_some() {
+                        self.hover(w, h)
+                    }
+                }
+                self.schedule_info(w);
+            }
+        }
+        if self.transitions.is_empty() && self.list_motion.is_none() {
             KillTimer(w, 6);
         }
     }

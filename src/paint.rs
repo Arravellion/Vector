@@ -112,7 +112,30 @@ unsafe fn paint(w: HWND) {
                 }
                 let saved = SaveDC(c.0);
                 IntersectClipRect(c.0, r.left, r.top, r.right, r.bottom);
-                layout(c, &a);
+                if let Some(m) = a.list_motion.as_ref().filter(|m| {
+                    m.old.dpi == dpi
+                        && !a.settings_open
+                        && !a.privacy
+                        && !a.preview
+                        && !a.draft
+                        && a.fly.is_none()
+                }) {
+                    let top = px(136, dpi);
+                    let bottom = px(FOOT, dpi);
+                    if r.top < top || r.bottom > bottom {
+                        let state = SaveDC(c.0);
+                        if state != 0 {
+                            ExcludeClipRect(c.0, 0, top, px(WIDTH, dpi), bottom);
+                            layout(c, &a);
+                            RestoreDC(c.0, state);
+                        }
+                    }
+                    if r.bottom > top && r.top < bottom {
+                        m.paint(c)
+                    }
+                } else {
+                    layout(c, &a);
+                }
                 RestoreDC(c.0, saved);
                 BitBlt(
                     dc,
@@ -216,12 +239,22 @@ impl Canvas {
     }
 }
 impl Canvas {
-    fn preview(&self, c: &Clip) {
+    fn preview(&self, c: &Clip, zoom: i8) {
         unsafe {
             c.data.read(|b| {
                 if c.format == 8 {
                     let Some((w, h)) = dib(b) else { return };
-                    let scale = (376.0 / w as f64).min(320.0 / h as f64);
+                    let scale = if zoom == 5 {
+                        96. / self.5 as f64
+                    } else {
+                        (376.0 / w as f64).min(320.0 / h as f64) * 1.5f64.powi(zoom as i32)
+                    };
+                    let saved = SaveDC(self.0);
+                    if saved == 0 {
+                        return;
+                    }
+                    let bounds = self.physical(15, 60, 386, 320);
+                    IntersectClipRect(self.0, bounds.left, bounds.top, bounds.right, bounds.bottom);
                     let dx = (scale * w as f64).max(1.) as i32;
                     let dy = (scale * h as f64).max(1.) as i32;
                     let r = self.physical((WIDTH - dx) / 2, 60 + (320 - dy) / 2, dx, dy);
@@ -244,6 +277,7 @@ impl Canvas {
                         DIB_RGB_COLORS,
                         SRCCOPY,
                     );
+                    RestoreDC(self.0, saved);
                     self.center(Area(16, 384, 384, 30), 15, SUB, &c.label);
                 } else {
                     let mut text: Vec<_> = b
@@ -252,7 +286,26 @@ impl Canvas {
                         .map(|v| u16::from_le_bytes([v[0], v[1]]))
                         .collect();
                     let mut r = self.physical(20, 74, 376, 330);
-                    let f = font(self.0, 17, self.5);
+                    let f = if is_code(&c.label) {
+                        CreateFontW(
+                            -px(15, self.5),
+                            0,
+                            0,
+                            0,
+                            400,
+                            0,
+                            0,
+                            0,
+                            1,
+                            0,
+                            0,
+                            5,
+                            0,
+                            w!("Consolas"),
+                        )
+                    } else {
+                        font(self.0, 17, self.5)
+                    };
                     let prev = SelectObject(self.0, f);
                     SetTextColor(self.0, color(WHITE));
                     SetBkMode(self.0, TRANSPARENT as _);

@@ -1,10 +1,10 @@
 const BG: u32 = 0x141619;
-const INK: u32 = 0x0b0c0e;
-const WHITE: u32 = 0xf0f2f5;
-const SUB: u32 = 0xa1a9b5;
+const INK: u32 = 0x0d0f11;
+const WHITE: u32 = 0xf2f4f7;
+const SUB: u32 = 0xa4adb9;
 const ACCENT: u32 = 0xff7733;
 const EDGE: u32 = 0x30353b;
-const ACTIVE: u32 = 0x202328;
+const ACTIVE: u32 = 0x1d2024;
 fn rows(a: &App, i: usize) -> (&'static str, &'static str, String) {
     let tr = |en, id| a.p.tr(en, id);
     let v = &a.p.v;
@@ -237,42 +237,30 @@ fn rows(a: &App, i: usize) -> (&'static str, &'static str, String) {
             tr("Center on current display", "Pindah ke tengah layar"),
             tr("Center", "Tengahkan").into(),
         ),
+        47 => (
+            "Quick Paste",
+            tr(
+                "Ctrl+Alt+1–4 · Latest, pin, text, image",
+                "Ctrl+Alt+1–4 · Terakhir, pin, teks, gambar",
+            ),
+            on(a.quick),
+        ),
         24 => (
             "VECTOR",
             "Rust  /  Win32  /  x64",
             concat!("v", env!("CARGO_PKG_VERSION")).into(),
         ),
         25 => (
-            tr("Win + V route", "Jalur Win + V"),
-            shortcut::diagnostic(a.p.indonesian),
-            if let Some(ms) = a.open_ms {
-                format!("{}  /  {} ms", shortcut::mode(), ms)
-            } else {
-                shortcut::mode().into()
-            },
+            tr("Last checked", "Terakhir dicek"),
+            tr("Last successful check", "Pemeriksaan berhasil"),
+            a.last_checked
+                .map(|n| elapsed_label(now().saturating_sub(n)))
+                .unwrap_or_else(|| "—".into()),
         ),
-        26 => (
-            tr("Clipboard data", "Data clipboard"),
-            tr("Raw history size", "Ukuran data riwayat"),
-            format!(
-                "{:.2} MiB",
-                a.h.0.iter().map(|c| c.data.len()).sum::<usize>() as f64 / MB as f64
-            ),
-        ),
-        27 => (
-            if a.cpu_start.is_some() {
-                "CPU  …"
-            } else if a.cpu.is_some() {
-                "CPU  /  RAM"
-            } else {
-                tr("Process memory", "Pemakaian RAM")
-            },
-            tr("F5  Sample CPU and memory", "F5  Ukur CPU dan RAM"),
-            if let Some(cpu) = a.cpu {
-                format!("{:.1}%  {:.1}M", cpu, a.ram as f64 / 1024.)
-            } else {
-                format!("{:.1} MiB", a.ram as f64 / 1024.)
-            },
+        46 => (
+            tr("Release notes", "Catatan rilis"),
+            "GitHub",
+            "GitHub ↗".into(),
         ),
         35 => (
             tr("Auto-update", "Update otomatis"),
@@ -286,16 +274,17 @@ fn rows(a: &App, i: usize) -> (&'static str, &'static str, String) {
         33 => (
             tr("Updates", "Pembaruan"),
             tr("Check GitHub releases", "Cek rilis di GitHub"),
-            if a.checking {
-                "…"
+            if let Some(p) = a.download {
+                format!("{p}%")
+            } else if a.checking {
+                tr("Checking…", "Memeriksa…").into()
             } else if a.ready {
-                tr("Ready", "Siap")
+                tr("Install now", "Pasang").into()
             } else if a.newer {
-                tr("Open ↗", "Buka ↗")
+                tr("Open ↗", "Buka ↗").into()
             } else {
-                tr("Check", "Cek")
-            }
-            .into(),
+                tr("Check", "Cek").into()
+            },
         ),
         28 => (
             tr("Data folder", "Folder data"),
@@ -426,7 +415,11 @@ fn panel(g: &Canvas, a: &App) {
             380,
             18,
             WHITE,
-            tr("Collection name", "Nama koleksi"),
+            match a.name_mode {
+                75 => tr("Custom separator", "Pemisah kustom"),
+                76 => tr("Favorite label", "Label favorit"),
+                _ => tr("Collection name", "Nama koleksi"),
+            },
         );
         g.rounded(Area(16, 80, 384, 44), 6, ACTIVE);
         g.text(
@@ -435,10 +428,7 @@ fn panel(g: &Canvas, a: &App) {
             380,
             14,
             SUB,
-            tr(
-                "1–24 letters, numbers, _ or -",
-                "1–24 huruf, angka, _ atau -",
-            ),
+            tr("Up to 24 characters", "Maksimal 24 karakter"),
         );
         g.text(
             18,
@@ -446,7 +436,10 @@ fn panel(g: &Canvas, a: &App) {
             380,
             14,
             ACCENT,
-            tr("Enter  Pin    Esc  Cancel", "Enter  Pin    Esc  Batal"),
+            tr(
+                "Enter  Apply    Esc  Cancel",
+                "Enter  Terapkan    Esc  Batal",
+            ),
         );
         return;
     }
@@ -484,7 +477,7 @@ fn panel(g: &Canvas, a: &App) {
                     .and_then(|d| d.thumb.as_ref())
                     .filter(|_| video)
                 {
-                    g.preview(t);
+                    g.preview(t, a.zoom);
                     g.rect(0, 375, WIDTH, 45, BG);
                     g.text(18, 384, 380, 15, WHITE, &c.label);
                 } else {
@@ -493,7 +486,7 @@ fn panel(g: &Canvas, a: &App) {
                     }
                 }
             } else {
-                g.preview(c);
+                g.preview(c, a.zoom);
             }
 
             g.center(
@@ -506,7 +499,14 @@ fn panel(g: &Canvas, a: &App) {
                         "Spasi  Putar video    Esc  Kembali",
                     )
                 } else {
-                    tr("Esc  Back", "Esc  Kembali")
+                    if c.format == 8 {
+                        tr(
+                            "± Zoom   0 Fit   1 Actual   ← →   Esc",
+                            "± Zoom   0 Pas   1 Asli   ← →   Esc",
+                        )
+                    } else {
+                        tr("← →   Esc  Back", "← →   Esc  Kembali")
+                    }
                 },
             );
             return;
@@ -577,26 +577,17 @@ fn panel(g: &Canvas, a: &App) {
             }
         }
         g.text(
-            19,
-            108,
-            332,
-            12,
+            20,
+            106,
+            375,
+            13,
             SUB,
             [
-                tr(
-                    "01   /   SHORTCUTS AND STARTUP",
-                    "01   /   SHORTCUT DAN STARTUP",
-                ),
-                tr(
-                    "02   /   PRIVACY AND CAPTURE",
-                    "02   /   PRIVASI DAN CLIPBOARD",
-                ),
-                tr("03   /   HISTORY AND BACKUP", "03   /   RIWAYAT DAN BACKUP"),
-                tr(
-                    "04   /   DISPLAY AND POSITION",
-                    "04   /   TAMPILAN DAN POSISI",
-                ),
-                tr("05   /   APP INFO", "05   /   INFO APLIKASI"),
+                tr("Shortcuts and startup", "Pintasan dan startup"),
+                tr("Privacy and capture", "Privasi dan clipboard"),
+                tr("History and backup", "Riwayat dan backup"),
+                tr("Display and position", "Tampilan dan posisi"),
+                "VECTOR   /   Windows x64",
             ][a.page],
         );
         let height = menu_height(a.page);
@@ -611,7 +602,22 @@ fn panel(g: &Canvas, a: &App) {
             let hover_t = a.heat(Hit::Setting(j));
             let hovered = hover_t > 0.;
             let passive = (24..28).contains(&i);
-            fill(Hit::Setting(j), ACTIVE);
+            let group = |n: usize| {
+                if a.page == 4 {
+                    (n >= 2) as usize + (n >= 5) as usize
+                } else {
+                    n / 4
+                }
+            };
+            let first = j == 0 || group(j - 1) != group(j);
+            let last = j + 1 == menu_items(a.page).len() || group(j + 1) != group(j);
+            g.rounded(Area(14, y + 2, 388, height - 4), 6, ACTIVE);
+            if !first {
+                g.rect(14, y, 388, 9, ACTIVE);
+            }
+            if !last {
+                g.rect(14, y + height - 9, 388, 9, ACTIVE);
+            }
             if hovered || on {
                 fill(
                     Hit::Setting(j),
@@ -668,7 +674,7 @@ fn panel(g: &Canvas, a: &App) {
                 );
             } else {
                 g.right(right, mid + 19, col, value);
-                if !passive {
+                if !passive && !matches!(i, 28 | 29 | 33 | 42 | 46) {
                     g.center(
                         Area(368, y, 34, height - 1),
                         18,
@@ -677,7 +683,9 @@ fn panel(g: &Canvas, a: &App) {
                     )
                 }
             }
-            g.rect(19, y + height - 1, 378, 1, EDGE)
+            if !last {
+                g.rect(24, y + height - 1, 368, 1, EDGE)
+            }
         }
     } else {
         let focus = !a.edit.is_null();
@@ -704,7 +712,45 @@ fn panel(g: &Canvas, a: &App) {
             if a.query.is_empty() {
                 g.text(49, 69, 260, 15, SUB, tr("Search history", "Cari riwayat"));
             } else {
-                g.text(49, 69, 304, 15, WHITE, &String::from_utf16_lossy(&a.query));
+                let q = String::from_utf16_lossy(&a.query);
+                let mut count = 0;
+                for (i, tag) in q.split_whitespace().take(3).enumerate() {
+                    if facet(&tag.to_lowercase()) == 0 {
+                        break;
+                    }
+                    let h = Hit::Chip(i);
+                    let Area(x, y, w, dy) = h.area(0);
+                    g.rounded(
+                        Area(x, y, w, dy),
+                        4,
+                        shade_between(EDGE, 0x493124, a.heat(h)),
+                    );
+                    g.text(
+                        x + 5,
+                        y + 4,
+                        w - 24,
+                        13,
+                        WHITE,
+                        tag.trim_start_matches(['#', '@', '=', '+']),
+                    );
+                    g.center(Area(x + w - 22, y, 22, dy), 14, ACCENT, "×");
+                    count += 1;
+                }
+                if count < 3 {
+                    g.text(
+                        49 + count * 102,
+                        69,
+                        304 - count * 102,
+                        15,
+                        WHITE,
+                        &q.split_whitespace()
+                            .skip(count as usize)
+                            .collect::<Vec<_>>()
+                            .join(" "),
+                    )
+                } else if q.split_whitespace().count() > 3 {
+                    g.text(350, 69, 14, 13, SUB, "…");
+                }
             }
         }
         if !a.query.is_empty() {
@@ -937,6 +983,8 @@ fn panel(g: &Canvas, a: &App) {
                 );
                 let text = if hide {
                     "•••• ••••"
+                } else if let Some(label) = c.alias.as_deref() {
+                    label
                 } else {
                     &c.label[..c
                         .label
@@ -960,13 +1008,6 @@ fn panel(g: &Canvas, a: &App) {
                 }
                 if hover || on {
                     button(Hit::Delete(row), 18, "×", SUB);
-                }
-                if let Some((t, ref key)) = a.deleting {
-                    if key.ptr_eq(&Arc::downgrade(&c.data)) {
-                        let n = (386. * (t.elapsed().as_secs_f32() / 0.12).min(1.)) as i32;
-                        g.rect(15, y, n, ROW_H - 1, BG);
-                        g.rect(15 + n, y + 8, 2, 42, 0xff997d);
-                    }
                 }
             }
             if list.len() > ROWS && (a.scroll || hot.row().is_some()) {
@@ -1045,6 +1086,20 @@ fn panel(g: &Canvas, a: &App) {
             g.center(Area(x, FOOT + 9, dx, 24), 12, WHITE, key);
             g.text(x + dx + 9, FOOT + 10, 85, 14, WHITE, label);
         }
+        return;
+    }
+    if !a.settings_open
+        && a.fly.is_none()
+        && !a.selection.undo.is_empty()
+        && a.selection.keys.is_empty()
+    {
+        g.text(18, FOOT + 10, 238, 14, SUB, tr("Removed", "Dihapus"));
+        button(
+            Hit::Undo,
+            14,
+            tr("Undo   Ctrl+Z", "Batalkan   Ctrl+Z"),
+            ACCENT,
+        );
         return;
     }
     let selected;

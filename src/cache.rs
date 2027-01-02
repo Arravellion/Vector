@@ -89,7 +89,11 @@ impl SearchCache {
                     .as_deref()
                     .is_some_and(|s| s.contains(&q[1..]) || s.replace(' ', "_").contains(&q[1..])),
                 _ if q.starts_with('~') => fuzzy(&c.label, &q[1..]),
-                _ => matches_label(&c.label, q) || self.fuzzy_enabled && fuzzy(&c.label, q),
+                _ => {
+                    c.alias.as_ref().is_some_and(|s| matches_label(s, q))
+                        || matches_label(&c.label, q)
+                        || self.fuzzy_enabled && fuzzy(&c.label, q)
+                }
             })
         });
         self.folded = folded;

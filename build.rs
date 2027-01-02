@@ -38,7 +38,7 @@ BEGIN
     BEGIN
         BLOCK "040904B0"
         BEGIN
-            VALUE "CompanyName", "VFadhila97\0"
+            VALUE "CompanyName", "Arravellion\0"
             VALUE "FileDescription", "VECTOR Clipboard Manager\0"
             VALUE "FileVersion", "{version}\0"
             VALUE "InternalName", "VECTOR\0"

@@ -10,11 +10,13 @@ impl App {
         self.selection = Selection::default();
         self.diag = false;
         self.transitions = Vec::new();
+        self.reorder = None;
+        self.zoom = 0;
         self.drag_start = None;
         self.drag_clip = None;
         self.closing = None;
         self.motion = None;
-        self.deleting = None;
+        self.list_motion = None;
         self.file_details = Vec::new();
         self.search = SearchCache::default();
         self.query = Vec::new();
@@ -22,7 +24,11 @@ impl App {
         self.visible_rows = 0;
     }
     unsafe fn dismiss(&mut self, w: HWND) {
-        if self.animate && self.p.v[23] == 0 && !self.privacy && SetTimer(w, 13, 15, None) != 0 {
+        if self.animate
+            && self.p.v[23] == 0
+            && !self.privacy
+            && SetTimer(w, 13, self.frame_ms(), None) != 0
+        {
             self.end_edit(w);
             self.fly = None;
             self.copied = false;
@@ -43,11 +49,13 @@ impl App {
         if self.job.is_some() {
             return;
         }
-        self.deleting = None;
-        KillTimer(w, 9);
+        let before = self.snapshot(w);
         self.selection.remove(&mut self.h, one);
+        self.checkpoint(w, true);
+        self.copied = false;
         self.search.valid = false;
         self.expiry(w);
+        self.animate_list(w, before);
         if !self.selection.undo.is_empty() && SetTimer(w, 12, 10000, None) == 0 {
             self.selection.undo.clear();
         }
@@ -57,13 +65,12 @@ impl App {
             return;
         }
         KillTimer(w, 12);
-        if self.deleting.take().is_some() {
-            KillTimer(w, 9);
-            return;
-        }
+        let before = self.snapshot(w);
         if self.selection.restore(&mut self.h, &self.p) {
+            self.checkpoint(w, false);
             self.search.valid = false;
             self.expiry(w);
+            self.animate_list(w, before);
             self.status = self.p.tr("Restored", "Dipulihkan");
         }
     }
@@ -132,6 +139,71 @@ impl App {
             self.pending = 30
         } else {
             self.batch.clear();
+        }
+    }
+}
+
+// Optional global actions. Register the complete set or roll it back on conflict.
+unsafe fn quick_keys(w: HWND, enable: bool) -> bool {
+    for n in 0..4 {
+        if !enable {
+            UnregisterHotKey(w, 30 + n);
+            continue;
+        }
+        if RegisterHotKey(
+            w,
+            30 + n,
+            MOD_CONTROL | MOD_ALT | MOD_NOREPEAT,
+            0x31 + n as u32,
+        ) == 0
+        {
+            for prev in 0..n {
+                UnregisterHotKey(w, 30 + prev);
+            }
+            return false;
+        }
+    }
+    true
+}
+impl App {
+    unsafe fn quick_paste(&mut self, w: HWND, id: usize) {
+        if !self.quick
+            || self.privacy
+            || self.private_session
+            || self.locked
+            || self.paused
+            || self.pending != 0
+            || !self.batch.is_empty()
+            || IsWindowVisible(w) != 0
+        {
+            return;
+        }
+        let target = GetForegroundWindow();
+        if target.is_null() || target == w {
+            return;
+        }
+        let Some(c) = self.h.0.iter().find(|c| match id {
+            30 => true,
+            31 => c.pin,
+            32 => c.format == 13,
+            33 => c.format == 8,
+            _ => false,
+        }) else {
+            return;
+        };
+        if c.private
+            || c.paths()
+                .is_some_and(|v| v.iter().any(|s| !std::path::Path::new(s).exists()))
+            || target != GetForegroundWindow()
+        {
+            return;
+        }
+        if write(w, c) {
+            self.own = GetClipboardSequenceNumber();
+            self.target = target;
+            if SetTimer(w, 2, 20, None) != 0 {
+                self.pending = 30;
+            }
         }
     }
 }

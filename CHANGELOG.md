@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.5.0
+
+- Resolve updates from the current GitHub repository. Show progress, specific errors, release notes and an install action for verified packages. If an older version reports Check failed, run the new setup manually once.
+- Use a temporary update process, release animation buffers after use and reuse the rendered panel during native dragging.
+- Animate list changes and undo, smooth hover transitions and respect reduced motion.
+- Combine filters with search, label favorites, zoom image previews, merge selected text and format JSON.
+- Add optional Ctrl+Alt+1–4 quick paste and delayed recovery checkpoints when encrypted history is enabled.
+- Separate private working set, total working set, private bytes and GDI usage in Diagnostics.
+
 ## 1.4.0
 
 - Use a logo-only header, title-first history cards, a compact filter and direct choices in Settings.

@@ -1,3 +1,4 @@
+const UPDATE_PROGRESS: u32 = WM_APP + 23;
 use windows_sys::Win32::Networking::WinInet::*;
 const AUTO_CHECK: u32 = WM_APP + 16;
 const MAX_SETUP: usize = 8 * MB;
@@ -20,7 +21,28 @@ impl Drop for Internet {
         }
     }
 }
-unsafe fn fetch(url: &str, cap: usize) -> Option<(String, Vec<u8>)> {
+fn report(value: u32) {
+    use std::io::Write;
+    let _ = writeln!(std::io::stdout().lock(), "{value}");
+}
+unsafe fn network_failure() -> UpdateError {
+    if GetLastError() == 12002 {
+        UpdateError::Timeout
+    } else {
+        UpdateError::Network
+    }
+}
+unsafe fn fetch(url: &str, cap: usize, expected: usize) -> Result<Vec<u8>, UpdateError> {
+    match request(url, cap, expected) {
+        Err(UpdateError::Network | UpdateError::Timeout | UpdateError::Server) => {
+            std::thread::sleep(std::time::Duration::from_millis(750));
+            request(url, cap, expected)
+        }
+        result => result,
+    }
+}
+unsafe fn request(url: &str, cap: usize, expected: usize) -> Result<Vec<u8>, UpdateError> {
+    use UpdateError::*;
     let h = InternetOpenW(
         wide(concat!("VECTOR/", env!("CARGO_PKG_VERSION"))).as_ptr(),
         INTERNET_OPEN_TYPE_PRECONFIG,
@@ -29,7 +51,7 @@ unsafe fn fetch(url: &str, cap: usize) -> Option<(String, Vec<u8>)> {
         0,
     );
     if h.is_null() {
-        return None;
+        return Err(network_failure());
     }
     let _session = Internet(h);
     for opt in [
@@ -53,7 +75,7 @@ unsafe fn fetch(url: &str, cap: usize) -> Option<(String, Vec<u8>)> {
         0,
     );
     if request.is_null() {
-        return None;
+        return Err(network_failure());
     }
     let _req = Internet(request);
     let mut code = 0u32;
@@ -65,9 +87,14 @@ unsafe fn fetch(url: &str, cap: usize) -> Option<(String, Vec<u8>)> {
         &mut n,
         nil(),
     ) == 0
-        || code != 200
     {
-        return None;
+        return Err(network_failure());
+    }
+    match code {
+        200 => {}
+        403 | 429 => return Err(Rate),
+        500..=599 => return Err(Server),
+        _ => return Err(Http(code)),
     }
     let mut address = [0u16; 4096];
     let mut len = 8192;
@@ -78,20 +105,15 @@ unsafe fn fetch(url: &str, cap: usize) -> Option<(String, Vec<u8>)> {
         &mut len,
     ) == 0
     {
-        return None;
+        return Err(network_failure());
     }
-    let final_url = String::from_utf16(&address[..address.iter().position(|&c| c == 0)?]).ok()?;
-    if ![
-        "https://github.com/VFadhila97/Vector/releases/",
-        "https://release-assets.githubusercontent.com/",
-        "https://objects.githubusercontent.com/",
-    ]
-    .iter()
-    .any(|p| final_url.starts_with(p))
-    {
-        return None;
+    let end = address.iter().position(|&c| c == 0).ok_or(Redirect)?;
+    let final_url = String::from_utf16(&address[..end]).map_err(|_| Redirect)?;
+    if !permitted_redirect(url, &final_url) {
+        return Err(Redirect);
     }
-    let mut out = Vec::new();
+    let mut out = Vec::with_capacity(expected);
+    let mut progress = 0;
     if cap != 0 {
         let mut chunk = [0u8; 32768];
         loop {
@@ -103,18 +125,25 @@ unsafe fn fetch(url: &str, cap: usize) -> Option<(String, Vec<u8>)> {
                 &mut count,
             ) == 0
             {
-                return None;
+                return Err(network_failure());
             }
             if count == 0 {
                 break;
             }
             if out.len() + count as usize > cap {
-                return None;
+                return Err(Integrity);
             }
             out.extend_from_slice(&chunk[..count as usize]);
+            if expected != 0 {
+                let percent = out.len() * 100 / expected;
+                if percent >= progress + 5 || percent == 100 {
+                    progress = percent;
+                    report(percent as u32);
+                }
+            }
         }
     }
-    Some((final_url, out))
+    Ok(out)
 }
 unsafe fn matches_setup(data: &[u8], digest: &str) -> bool {
     if !data.starts_with(b"MZ") || data.len() > MAX_SETUP {
@@ -132,23 +161,53 @@ unsafe fn matches_setup(data: &[u8], digest: &str) -> bool {
     ) == 0
         && digest.eq_ignore_ascii_case(&hash.iter().map(|b| format!("{b:02x}")).collect::<String>())
 }
-unsafe fn check_version(auto: bool) -> Option<usize> {
-    let (url, _) = fetch(RELEASES, 0)?;
-    let ver = url.strip_prefix("https://github.com/VFadhila97/Vector/releases/tag/v")?;
-    if !newer_release(ver) {
-        return version(ver).map(|_| 1);
+unsafe fn check_version(auto: bool) -> Result<usize, UpdateError> {
+    use UpdateError::*;
+    let release = stable_release(&fetch(&release_api(), 256 * 1024, 0)?)?;
+    let ver = release.version;
+    if !newer_release(&ver) {
+        return Ok(1);
     }
     if !auto || !auto_enabled() {
-        return Some(2);
+        return Ok(2);
     }
-    let root = format!("https://github.com/VFadhila97/Vector/releases/download/v{ver}");
+    if release.bytes > MAX_SETUP {
+        return Err(Integrity);
+    }
     let name = format!("Vector-Setup-{ver}-x64.exe");
-    let (_, manifest) = fetch(&format!("{root}/SHA256SUMS.txt"), 8192)?;
-    let digest = checksum_line(std::str::from_utf8(&manifest).ok()?, &name)?;
-    let (_, setup) = fetch(&format!("{root}/{name}"), MAX_SETUP)?;
-    if !matches_setup(&setup, digest) || !auto_enabled() {
-        return None;
+    let manifest = fetch(&release.checks, 8192, 0)?;
+    let digest = checksum_line(
+        std::str::from_utf8(&manifest).map_err(|_| Integrity)?,
+        &name,
+    )
+    .ok_or(Integrity)?;
+    report(0);
+    let setup = fetch(&release.installer, release.bytes, release.bytes)?;
+    if setup.len() != release.bytes || !matches_setup(&setup, digest) {
+        return Err(Integrity);
     }
+    if !auto_enabled() {
+        return Ok(2);
+    }
+    stage(&ver, digest, setup).ok_or(Storage)
+}
+fn worker_result(result: Result<usize, UpdateError>) -> i32 {
+    use UpdateError::*;
+    match result {
+        Ok(n) => n as i32,
+        Err(Network) => 10,
+        Err(Timeout) => 11,
+        Err(Rate) => 12,
+        Err(Server) => 13,
+        Err(Metadata) => 14,
+        Err(Missing | Http(404)) => 15,
+        Err(Integrity) => 16,
+        Err(Storage) => 17,
+        Err(Redirect) => 18,
+        Err(Http(_)) => 19,
+    }
+}
+unsafe fn stage(ver: &str, digest: &str, setup: Vec<u8>) -> Option<usize> {
     let pkg = auxiliary("upgrade.bin")?;
     fs::create_dir_all(pkg.parent()?).ok()?;
     let tmp = auxiliary("upgrade.tmp")?;
@@ -244,11 +303,38 @@ impl App {
                 return;
             }
         }
+        self.download = None;
+        self.status = if manual {
+            self.p.tr("Checking GitHub…", "Memeriksa GitHub…")
+        } else {
+            ""
+        };
         let dest = w as usize;
         self.checking = std::thread::Builder::new()
             .spawn(move || {
-                let result = check_version(auto).unwrap_or(0);
-                if result != 0 && auto {
+                // Keep WinINet, TLS and download buffers out of the resident process.
+                use std::io::BufRead;
+                let result = (|| {
+                    let mut child = std::process::Command::new(std::env::current_exe().ok()?)
+                        .arg(if auto {
+                            "--fetch-release"
+                        } else {
+                            "--probe-release"
+                        })
+                        .stdout(std::process::Stdio::piped())
+                        .spawn()
+                        .ok()?;
+                    if let Some(out) = child.stdout.take() {
+                        for line in std::io::BufReader::new(out).lines().map_while(Result::ok) {
+                            if let Ok(n @ 0..=100) = line.parse::<usize>() {
+                                PostMessageW(dest as HWND, UPDATE_PROGRESS, n, 0);
+                            }
+                        }
+                    }
+                    Some(child.wait().ok()?.code()? as usize)
+                })()
+                .unwrap_or(0);
+                if matches!(result, 1..=3) && auto {
                     if let Some(p) = auxiliary("updates.last") {
                         let _ = fs::write(p, []);
                     }
@@ -256,5 +342,8 @@ impl App {
                 PostMessageW(dest as HWND, UPDATE_DONE, result, manual as isize);
             })
             .is_ok();
+        if !self.checking {
+            self.status = self.p.tr("Cannot start updater", "Updater gagal dimulai");
+        }
     }
 }

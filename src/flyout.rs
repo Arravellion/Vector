@@ -67,6 +67,7 @@ impl Flyout {
                     ("#link", t("Links", "Tautan")),
                     ("#color", t("Colors", "Warna")),
                     ("#code", t("Code", "Kode")),
+                    ("#pin", t("Favorites", "Favorit")),
                     ("#duplicate", t("Duplicates", "Duplikat")),
                     ("#large", t("Large clips", "Item besar")),
                 ]),
@@ -114,6 +115,27 @@ impl Flyout {
                 } else {
                     pins.append(&mut list);
                     groups.push((t("Collections", "Koleksi"), std::mem::take(&mut pins)));
+                }
+            }
+        }
+        if kind == PanelMenu::Filter {
+            let mut cache = SearchCache::default();
+            let query = String::from_utf16_lossy(&a.query);
+            for (_, entries) in &mut groups {
+                for (tag, name) in entries {
+                    let filtered = if !tag.is_empty() && query.split_whitespace().any(|q| q == tag)
+                    {
+                        query.to_string()
+                    } else {
+                        toggle_filter(&query, tag)
+                    };
+                    cache.refresh(
+                        &a.h,
+                        &filtered.encode_utf16().collect::<Vec<_>>(),
+                        a.only,
+                        a.p.v[6] == 0,
+                    );
+                    name.push_str(&format!("   {}", cache.result.len()));
                 }
             }
         }
@@ -371,6 +393,7 @@ impl App {
             return;
         }
         self.end_edit(w);
+        self.list_motion = None;
         self.hover(w, Hit::None);
         self.fly = Some(Flyout::new(kind, self));
         SetCursor(LoadCursorW(nil(), IDC_HAND));
@@ -491,16 +514,7 @@ impl App {
                     }
                     PanelMenu::Filter => {
                         let old = String::from_utf16_lossy(&self.query);
-                        let mut query = tag.clone();
-                        if !tag.is_empty() {
-                            for word in old
-                                .split_whitespace()
-                                .filter(|s| !s.starts_with(['#', '@', '+']))
-                            {
-                                query.push(' ');
-                                query.push_str(word);
-                            }
-                        }
+                        let query = toggle_filter(&old, &tag);
                         self.query = query.encode_utf16().collect();
                         self.pos = 0;
                         self.clamp();
@@ -540,10 +554,10 @@ impl App {
         let focus = f.focus;
         if old_focus != focus {
             if let Some(h) = old_focus {
-                self.transition(w, Effect::Menu(h), 1., 0., 120.)
+                self.transition(w, Effect::Menu(h), 1., 0., 105.)
             }
             if let Some(h) = focus {
-                self.transition(w, Effect::Menu(h), 0., 1., 100.)
+                self.transition(w, Effect::Menu(h), 0., 1., 85.)
             }
         }
         if close {

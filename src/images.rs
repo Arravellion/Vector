@@ -47,6 +47,7 @@ fn bitmap_clip(b: &[u8], cap: usize, previous: Option<&Clip>) -> Option<Clip> {
         }
     }
     Some(Clip {
+        alias: None,
         format: 8,
         data: Arc::new(Payload::from_parts(
             &info,
@@ -112,6 +113,7 @@ fn png_clip(mut bytes: Vec<u8>, cap: usize) -> Option<Clip> {
     payload.png = true;
     payload.length = len;
     Some(Clip {
+        alias: None,
         format: 8,
         data: Arc::new(payload),
         label: format!("{w} × {h} px").into(),

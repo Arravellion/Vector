@@ -15,8 +15,10 @@ include!("files.rs");
 include!("images.rs");
 include!("payload.rs");
 include!("cache.rs");
+include!("tools.rs");
 include!("selection.rs");
 include!("preferences.rs");
+include!("release.rs");
 include!("winv.rs");
 include!("targets.rs");
 fn now() -> u64 {
@@ -34,6 +36,7 @@ struct Clip {
     label: Arc<str>,
     pin: bool,
     collection: u8,
+    alias: Option<Arc<str>>,
     custom: Option<Arc<str>>,
     created: u64,
     private: bool,
@@ -94,6 +97,7 @@ impl Clip {
             source: None,
             copies: 1,
             collection: 0,
+            alias: None,
             custom: None,
             private: format == 13 && sensitive(&label),
             created: now(),
@@ -150,6 +154,7 @@ impl History {
             clip.copies = old.copies.saturating_add(1);
             clip.pin = old.pin;
             clip.collection = old.collection;
+            clip.alias = old.alias;
             clip.custom = old.custom;
             clip.data = old.data;
             clip.label = old.label;
@@ -162,9 +167,12 @@ impl History {
         self.archive(false)
     }
     fn archive(&self, session: bool) -> Option<Vec<u8>> {
-        let named = !session && self.0.iter().any(|c| c.pin && c.custom.is_some());
+        let labels = !session && self.0.iter().any(|c| c.pin && c.alias.is_some());
+        let named = labels || (!session && self.0.iter().any(|c| c.pin && c.custom.is_some()));
         let mut b = if session {
             b"VCH2"
+        } else if labels {
+            b"VCP4"
         } else if named {
             b"VCP3"
         } else {
@@ -190,6 +198,11 @@ impl History {
                 b.push(u8::try_from(name.len()).ok()?);
                 b.extend(name.as_bytes());
             }
+            if labels {
+                let name = c.alias.as_deref().unwrap_or("");
+                b.push(u8::try_from(name.len()).ok()?);
+                b.extend(name.as_bytes());
+            }
             b.extend((c.data.len() as u32).to_le_bytes());
             c.data.read(|data| b.extend_from_slice(data))?;
         }
@@ -203,7 +216,8 @@ impl History {
             return None;
         }
         let legacy = !session && b.starts_with(b"RLY1");
-        let named = !session && b.starts_with(b"VCP3");
+        let labels = !session && b.starts_with(b"VCP4");
+        let named = labels || !session && b.starts_with(b"VCP3");
         let mut b = if legacy || named {
             &b[4..]
         } else {
@@ -238,6 +252,19 @@ impl History {
                     offset += len;
                 }
             }
+            let mut alias = None;
+            if labels {
+                let len = *b.get(offset)? as usize;
+                offset += 1;
+                if len > 0 {
+                    let name = std::str::from_utf8(b.get(offset..offset + len)?).ok()?;
+                    if name.chars().count() > 24 || name.chars().any(char::is_control) {
+                        return None;
+                    }
+                    alias = Some(Arc::from(name));
+                    offset += len;
+                }
+            }
             let n = u32::from_le_bytes(b.get(offset..offset + 4)?.try_into().ok()?) as usize;
             b = &b[offset + 4..];
             size += n;
@@ -250,6 +277,7 @@ impl History {
             }
             c.created = created;
             c.collection = collection;
+            c.alias = alias;
             c.custom = custom;
             c.pin = !session;
             h.0.push(c);

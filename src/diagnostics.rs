@@ -1,6 +1,19 @@
 thread_local! {static LISTENING:std::cell::Cell<bool>=const{std::cell::Cell::new(true)};}
 impl App {
     fn hit_at(&self, x: i32, y: i32) -> Hit {
+        if !self.settings_open && self.edit.is_null() && (66..94).contains(&y) {
+            for (i, tag) in self.search.folded.split_whitespace().take(3).enumerate() {
+                if facet(tag) == 0 {
+                    break;
+                }
+                if Hit::Chip(i).area(0).has(x, y) {
+                    return Hit::Chip(i);
+                }
+            }
+        }
+        if !self.settings_open && !self.selection.undo.is_empty() && Hit::Undo.area(0).has(x, y) {
+            return Hit::Undo;
+        }
         if self.diag && y >= 52 {
             return (0..4)
                 .map(Hit::Diagnostic)
@@ -9,7 +22,7 @@ impl App {
         }
         self.viewport().hit(x, y)
     }
-    fn metrics(&self) -> [(&'static str, String); 6] {
+    fn metrics(&self) -> [(&'static str, String); 9] {
         let t = |en, id| self.p.tr(en, id);
         [
             (
@@ -28,7 +41,11 @@ impl App {
                 } else {
                     shortcut::mode()
                 }
-                .into(),
+                .to_owned()
+                    + &self
+                        .open_ms
+                        .map(|n| format!(" / {n} ms"))
+                        .unwrap_or_default(),
             ),
             (
                 t("History", "Riwayat"),
@@ -42,7 +59,21 @@ impl App {
                 ),
             ),
             (
-                t("Memory (working set)", "Memori (working set)"),
+                t("Private working set", "RAM privat"),
+                self.sample
+                    .private
+                    .map_or_else(|| "—".into(), |n| format!("{:.2} MiB", n as f64 / 1024.)),
+            ),
+            (
+                t("Private bytes", "Komit privat"),
+                format!("{:.2} MiB", self.sample.commit as f64 / 1024.),
+            ),
+            (
+                "GDI / Handles",
+                format!("{} / {}", self.sample.gdi, self.sample.handles),
+            ),
+            (
+                t("Total working set", "Total working set"),
                 format!("{:.2} MiB", self.ram as f64 / 1024.),
             ),
             (
@@ -63,18 +94,18 @@ impl App {
     fn draw_diag(&self, g: &Canvas) {
         let t = |en, id| self.p.tr(en, id);
         g.text(20, 61, 380, 12, SUB, t("SYSTEM STATUS", "STATUS SISTEM"));
-        g.text(20, 220, 380, 12, SUB, t("RESOURCES", "SUMBER DAYA"));
+        g.text(20, 174, 380, 12, SUB, t("RESOURCES", "SUMBER DAYA"));
         for (j, (label, val)) in self.metrics().iter().enumerate() {
             let y = if j < 4 {
-                83 + j as i32 * 32
+                81 + j as i32 * 23
             } else {
-                242 + (j as i32 - 4) * 32
+                195 + (j as i32 - 4) * 24
             };
-            g.rounded(Area(16, y, 384, 31), 4, ACTIVE);
-            g.text(25, y + 5, 208, 14, WHITE, label);
+            g.rounded(Area(16, y, 384, 22), 4, ACTIVE);
+            g.text(25, y + 1, 208, 14, WHITE, label);
             g.right(
                 389,
-                y + 5,
+                y + 1,
                 if j == 0 && LISTENING.get() {
                     0x65c98a
                 } else {
@@ -164,4 +195,40 @@ fn diagnostics_routes_never_activate_hidden_settings() {
     assert_eq!(a.hit_at(300, 20), Hit::Back);
     a.settings(false);
     assert!(!a.diag);
+}
+
+#[derive(Default)]
+struct Sample {
+    working: usize,
+    private: Option<usize>,
+    commit: usize,
+    handles: u32,
+    gdi: u32,
+}
+unsafe fn sample_process() -> Sample {
+    let process = GetCurrentProcess();
+    let mut info: PROCESS_MEMORY_COUNTERS_EX2 = zeroed();
+    info.cb = size_of::<PROCESS_MEMORY_COUNTERS_EX2>() as u32;
+    let extended = GetProcessMemoryInfo(
+        process,
+        (&mut info as *mut PROCESS_MEMORY_COUNTERS_EX2).cast(),
+        info.cb,
+    ) != 0;
+    if !extended {
+        info.cb = size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32;
+        GetProcessMemoryInfo(
+            process,
+            (&mut info as *mut PROCESS_MEMORY_COUNTERS_EX2).cast(),
+            info.cb,
+        );
+    }
+    let mut handles = 0;
+    GetProcessHandleCount(process, &mut handles);
+    Sample {
+        working: info.WorkingSetSize / 1024,
+        private: extended.then_some(info.PrivateWorkingSetSize / 1024),
+        commit: info.PrivateUsage / 1024,
+        handles,
+        gdi: GetGuiResources(process, GR_GDIOBJECTS),
+    }
 }

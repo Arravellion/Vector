@@ -49,6 +49,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "json"
+version = "0.12.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "078e285eafdfb6c4b434e0d31e8cfcb5115b651496faca5749b88fafd4f23bfd"
+
+[[package]]
 name = "miniz_oxide"
 version = "0.8.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -72,18 +78,19 @@ dependencies = [
 ]
 
 [[package]]
-name = "vector-clip"
-version = "1.4.0"
-dependencies = [
- "png",
- "windows-sys",
-]
-
-[[package]]
 name = "simd-adler32"
 version = "0.3.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea"
+
+[[package]]
+name = "vector-clip"
+version = "1.5.0"
+dependencies = [
+ "json",
+ "png",
+ "windows-sys",
+]
 
 [[package]]
 name = "windows-sys"

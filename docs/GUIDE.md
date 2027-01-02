@@ -2,7 +2,12 @@
 
 A local clipboard manager for 64-bit Windows 10 and 11. It uses Rust and Win32/GDI and is based on the VaultClip functions by awmhathif (MIT). The dark panel uses an orange accent (#FF7733), category icons and monospaced metadata. It does not require a background service, WebView, or .NET.
 
-## VECTOR 1.4.0
+## VECTOR 1.5.0
+
+- If an older version reports **Check failed**, quit it and install the current release manually once. About checks the stable GitHub release API and displays download progress or a specific failure. If access is limited, wait before retrying. Use Release notes to inspect the published files. Install now requires confirmation. Save important clips first.
+- Quick Paste is optional. With the panel hidden, Ctrl+Alt+1 through 4 paste the first matching history entry in these categories — any, favorite, text and image. These shortcuts replace the clipboard and paste directly. Pause, private sessions and recognized sensitive entries prevent this action.
+- Combine filters with free text and remove an individual filter from the search field. Right-click for favorite labels, JSON formatting, duplicate-line removal or merging selected text with a separator. Zoom images in Preview.
+- List changes animate for about 170 ms at standard display scales. Reduced motion skips them. Dragging uses a cached surface. Diagnostics distinguishes private working set, total working set and committed private memory. An open panel, large clips and active transfers can exceed the 2 MiB idle target.
 
 - Double-click the blank header or logo to center the panel. Native drag uses the last rendered frame. Display lets you hide timestamps and source names or reduce motion.
 - F5 opens Diagnostics. Refresh takes a one-second sample while the window is visible. Ctrl+C copies status without clip contents. Reconnect retries the shortcut and a disconnected listener. Release cache drops preview resources. Use the hidden-panel measurement below for idle memory.
@@ -14,7 +19,7 @@ A local clipboard manager for 64-bit Windows 10 and 11. It uses Rust and Win32/G
 
 ## Installation and updates
 
-Pin anything important before closing VECTOR via F2 → About → Quit VECTOR. Only pins survive exit by default. Run the same installer version to repair the application files. For the first upgrade from Relay, quit Relay and run the VECTOR installer from https://github.com/VFadhila97/Vector/releases/latest. Existing pins and settings stay in the RelayClip profile. Setup installs into `%LOCALAPPDATA%\Programs\Vector`. Uninstall through Windows Settings → Apps. Keep your data unless you want to remove pins and preferences.
+Pin anything important before closing VECTOR via F2 → About → Quit VECTOR. Only pins survive exit by default. Run the same installer version to repair the application files. For the first upgrade from Relay, quit Relay and run the VECTOR installer from https://github.com/Arravellion/Vector/releases/latest. Existing pins and settings stay in the RelayClip profile. Setup installs into `%LOCALAPPDATA%\Programs\Vector`. Uninstall through Windows Settings → Apps. Keep your data unless you want to remove pins and preferences.
 
 Installed copies check GitHub daily by default. Disable this under F2 → About → Auto-update. VECTOR downloads a newer stable setup in the background and checks SHA-256 against SHA256SUMS.txt from the same HTTPS release. This verifies file integrity without a publisher signature. VECTOR verifies the file again and runs setup silently on the next full start. Opening the panel alone does not restart VECTOR. Clipboard contents stay local.
 
@@ -90,7 +95,7 @@ Click a row to change an option. Tab or the left and right arrow keys move betwe
 - Data — 10, 20, or 25 items; 4, 8, 16 or 48 MiB total, with 1, 4, 8, 16 or 40 MiB per copy; and expiration after 15 minutes, 1 hour, 12 hours, or never. The smallest limit applies. Options that would affect pinned items are skipped.
 - Cadangan lokal (Local backup) — save encrypted pins to pins.backup in the data folder. Restore replaces the entire active history. Use the same Windows account on the same computer. Backups remain after Hapus semua item (Clear all items). Delete the backup file too if it is no longer needed.
 - Tampilan (Display) — position, behavior when focus changes, always-on-top, RAM samples, and thumbnails. The focus behavior and always-on-top options can be set separately. Settings remain open when focus changes.
-- Tentang (About) — version, update checks, automatic updates, data size, memory samples, data folder and exit. Previews are simulations with example data. RAM values shown in images are not measurements.
+- Tentang (About) — version, update checks, automatic updates, release notes, Diagnostics, data folder and exit. Previews are simulations with example data. RAM values shown in images are not measurements.
 
 ## Using VECTOR
 
@@ -121,7 +126,7 @@ Click a row to change an option. Tab or the left and right arrow keys move betwe
 
 ## Collections and quick actions
 
-- Right-click a clip and choose **Pin to named collection**. Enter a name using 1–24 ASCII letters, digits, underscores or hyphens. Reuse the name to group more pins. Search **+proj** by prefix or **+=project** for an exact match. Names are saved with the encrypted pins. The last removed pin removes the collection. Versions before 1.2 cannot read archives containing custom names.
+- Right-click a clip and choose **Pin to named collection**. Enter a name using 1–24 ASCII letters, digits, underscores or hyphens. Reuse the name to group more pins. Search **+proj** by prefix or **+=project** for an exact match. Names are saved with the encrypted pins. The last removed pin removes the collection. Versions before 1.2 cannot read archives containing custom names. Adding favorite labels uses the VCP4 pin format. Keep a copy of pins.bin before labeling if you may go back to 1.4.0.
 - **Filter → Applications** lists sources available in the current session. **Filter → Collections** lists custom names. Both menus hide masked sources and appear only when populated.
 - Press **Space** outside the editor to preview. Press Esc to return. Inside Search, spaces separate search terms.
 - Select unpinned items with Ctrl+click in the desired order. Press **Ctrl+Enter** to request consecutive pastes into the previous window. The next paste waits 300 ms and stops if focus or the clipboard changes. Slow applications may miss items. The last copied item stays on the clipboard. Test with non-sensitive data first.
@@ -131,7 +136,7 @@ Right-click a row to pin it to Work, Personal or Ideas. Removing a collection ke
 
 ## Limits and privacy
 
-- **F2 → Data → Encrypted history** is off by default. A normal exit saves up to 4 MiB of unpinned text and bitmap data, newest first, in history.bin using Windows DPAPI. File paths, video items and text flagged sensitive are excluded. Images and unrecognized secrets can still contain private data. Use Pause before copying secrets.
+- **F2 → Data → Encrypted history** is off by default. When enabled, changes schedule a recovery checkpoint after 2.5 seconds of inactivity. An interruption before writing can lose changes. Each checkpoint or normal exit saves up to 4 MiB of unpinned text and bitmap data, newest first, in history.bin using Windows DPAPI. File paths, video items and text flagged sensitive are excluded. Images and unrecognized secrets can still contain private data. Use Pause before copying secrets.
 - On launch VECTOR reads the snapshot, applies your size and age limits, and removes the snapshot. Disabling the option removes the snapshot too. Forced termination does not save a new snapshot.
 
 - Monitoring starts when the app opens. The limits are 25 items and 48 MiB of combined raw data. Labels, temporary buffers, and Windows memory are outside these limits. A full pin store can prevent new items from being added.

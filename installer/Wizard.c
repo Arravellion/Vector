@@ -139,7 +139,7 @@ static void render(HWND w){
         foot=sizeLabel;
     }
     if(!removeMode&&!repair&&*arg[2]&&stage==OPTIONS){
-        text(d,rect(28,85,504,22),T("New clipboard layout, search filters and diagnostics","Tampilan baru, filter pencarian dan diagnostik"),13,500,DIM,0);
+        text(d,rect(28,85,504,22),T("Improved updates, smoother history and Quick Paste","Pembaruan, animasi riwayat dan Quick Paste"),13,500,DIM,0);
     }
     if(removeMode){
         labels[0]=T("Delete history, favorites, backups, settings and cache","Hapus riwayat, favorit, cadangan, pengaturan dan cache");

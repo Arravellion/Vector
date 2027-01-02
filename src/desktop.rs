@@ -320,7 +320,7 @@ struct App {
     batch: std::collections::VecDeque<Weak<Payload>>,
     hint: bool,
     scroll: bool,
-    deleting: Option<(std::time::Instant, Weak<Payload>)>,
+    list_motion: Option<ListMotion>,
     media_job: Option<std::thread::JoinHandle<Option<Clip>>>,
     next_video: Option<VideoRequest>,
     info_job: Option<std::thread::JoinHandle<Option<FileInfo>>>,
@@ -342,9 +342,15 @@ struct App {
     drop_after_io: bool,
     locked: bool,
     option: Option<usize>,
+    name_mode: usize,
+    separator: String,
+    reorder: Option<Weak<Payload>>,
+    zoom: i8,
+    quick: bool,
     diag: bool,
     transitions: Vec<Tween>,
     animate: bool,
+    fast_display: bool,
     defer_thumbs: bool,
     excluded: Exclusions,
     h: History,
@@ -361,6 +367,10 @@ struct App {
     newer: bool,
     auto: bool,
     portable: bool,
+    restart_update: bool,
+    sample: Sample,
+    download: Option<usize>,
+    last_checked: Option<u64>,
     ready: bool,
     pos: usize,
     top: usize,
@@ -385,6 +395,13 @@ include!("pointer.rs");
 include!("diagnostics.rs");
 include!("actions.rs");
 impl App {
+    fn frame_ms(&self) -> u32 {
+        if self.fast_display {
+            10
+        } else {
+            15
+        }
+    }
     fn list(&self) -> &[usize] {
         &self.search.result
     }
@@ -418,7 +435,7 @@ impl App {
         self.selection = Selection::default();
         self.hint = false;
         self.scroll = false;
-        self.deleting = None;
+        self.list_motion = None;
         if IsWindowVisible(w) != 0 {
             let restore = GetForegroundWindow() == w;
             ShowWindow(w, SW_HIDE);
@@ -488,7 +505,7 @@ impl App {
             } else {
                 -(r.top - area.top).clamp(0, step)
             };
-            if SetTimer(w, 4, 15, None) != 0 {
+            if SetTimer(w, 4, self.frame_ms(), None) != 0 {
                 let ex = GetWindowLongW(w, GWL_EXSTYLE);
                 SetWindowLongW(w, GWL_EXSTYLE, ex | WS_EX_LAYERED as i32);
                 SetLayeredWindowAttributes(w, 0, 182, LWA_ALPHA);
@@ -596,6 +613,7 @@ impl App {
                     if action == 3 {
                         clip.pin = !clip.pin;
                         if !clip.pin {
+                            clip.alias = None;
                             clip.collection = 0
                         }
                     } else {
@@ -623,15 +641,6 @@ impl App {
                         self.status = self
                             .p
                             .tr("Unpin before deleting", "Lepas pin sebelum menghapus");
-                        return;
-                    }
-                    if action == 5
-                        && self.animate
-                        && self.p.v[23] == 0
-                        && SetTimer(w, 9, 16, None) != 0
-                    {
-                        self.deleting =
-                            Some((std::time::Instant::now(), Arc::downgrade(&self.h.0[i].data)));
                         return;
                     }
                     if self.h.0[i].pin {
@@ -681,6 +690,12 @@ impl App {
         } else {
             None
         };
+        let mut clips = clips.peekable();
+        let before = if clips.peek().is_some() {
+            self.snapshot(w)
+        } else {
+            None
+        };
         let mut changed = false;
         for c in clips {
             if self.h.insert_clip(c, &self.p) {
@@ -712,8 +727,37 @@ impl App {
                 .unwrap_or(0);
             self.clamp();
         }
+        if changed {
+            self.checkpoint(w, false);
+            self.animate_list(w, before);
+        }
     }
     unsafe fn event(&mut self, w: HWND, m: u32, k: usize, l: isize) {
+        if matches!(
+            m,
+            WM_KEYDOWN | WM_MOUSEWHEEL | WM_CHAR | WM_LBUTTONDOWN | WM_DPICHANGED
+        ) || m == WM_TIMER && k == 3
+        {
+            if self.list_motion.take().is_some() {
+                InvalidateRect(w, nil(), 0);
+                if m == WM_LBUTTONDOWN {
+                    let d = client_scale(w);
+                    let y = units((l >> 16) as i16 as i32, d);
+                    if (136..FOOT).contains(&y) {
+                        self.pointer.pressed = Hit::None;
+                        return;
+                    }
+                }
+            }
+        }
+        if m == WM_TIMER && k == 19 {
+            KillTimer(w, 19);
+            if self.p.remember && !self.private_session && save_session(&self.h).is_none() {
+                let _ = purge_session();
+                self.status = self.p.tr("Checkpoint failed", "Penyimpanan sesi gagal");
+            }
+            return;
+        }
         if m == WM_TIMER && k == 12 {
             KillTimer(w, 12);
             self.selection.undo.clear();
@@ -723,7 +767,7 @@ impl App {
         }
         if m == WM_TIMER && k == 13 {
             if let Some(t) = self.closing {
-                let p = (t.elapsed().as_secs_f32() / 0.10).min(1.);
+                let p = (t.elapsed().as_secs_f32() / 0.085).min(1.);
                 if p < 1. && IsWindowVisible(w) != 0 {
                     SetLayeredWindowAttributes(w, 0, (255. * (1. - p * p)) as u8, LWA_ALPHA);
                     return;
@@ -795,26 +839,6 @@ impl App {
             InvalidateRect(w, nil(), 0);
             return;
         }
-        if m == WM_TIMER && k == 9 {
-            if let Some((t, ref key)) = self.deleting {
-                if t.elapsed().as_millis() < 120 {
-                    InvalidateRect(w, nil(), 0);
-                    return;
-                }
-                let pos = self
-                    .list()
-                    .iter()
-                    .position(|&i| key.ptr_eq(&Arc::downgrade(&self.h.0[i].data)));
-                self.deleting = None;
-                if let Some(pos) = pos {
-                    self.pos = pos;
-                    self.act(w, 15);
-                }
-            }
-            KillTimer(w, 9);
-            InvalidateRect(w, nil(), 0);
-            return;
-        }
         if m == WM_MOUSEWHEEL
             || m == WM_KEYDOWN && matches!(k as u16, VK_UP | VK_DOWN | VK_HOME | VK_END)
         {
@@ -873,7 +897,8 @@ impl App {
                         / cores as f64)
                         .min(100.),
                 );
-                self.ram = memory();
+                self.sample = sample_process();
+                self.ram = self.sample.working;
                 InvalidateRect(w, nil(), 0);
             }
             return;
@@ -886,8 +911,9 @@ impl App {
             self.settings(true);
             self.diag = true;
             self.page = 4;
-            self.cursor = 4;
-            self.ram = memory();
+            self.cursor = 2;
+            self.sample = sample_process();
+            self.ram = self.sample.working;
             self.cpu = None;
             self.cpu_start = cpu_ticks().map(|n| (std::time::Instant::now(), n));
             if self.cpu_start.is_some() && SetTimer(w, 5, 1000, None) == 0 {
@@ -984,6 +1010,58 @@ impl App {
                     VK_C if down(VK_CONTROL) => self.diagnostic_action(w, 1),
                     _ => {}
                 }
+            }
+            InvalidateRect(w, nil(), 0);
+            return;
+        }
+        if self.preview
+            && !self.privacy
+            && (m == WM_MOUSEWHEEL
+                || m == WM_KEYDOWN
+                    && matches!(
+                        k as u16,
+                        VK_LEFT
+                            | VK_RIGHT
+                            | VK_UP
+                            | VK_DOWN
+                            | VK_OEM_PLUS
+                            | VK_ADD
+                            | VK_SUBTRACT
+                            | VK_OEM_MINUS
+                            | 0x30
+                            | 0x31
+                    ))
+        {
+            let key = if m == WM_MOUSEWHEEL {
+                if (k >> 16) as i16 > 0 {
+                    VK_ADD
+                } else {
+                    VK_SUBTRACT
+                }
+            } else {
+                k as u16
+            };
+            match key {
+                VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN => {
+                    let next = if matches!(key, VK_LEFT | VK_UP) {
+                        self.pos.saturating_sub(1)
+                    } else {
+                        self.pos + 1
+                    };
+                    if let Some(&i) = self.list().get(next) {
+                        let c = &self.h.0[i];
+                        if !(c.private && self.p.v[6] == 0 || c.format == 8 && self.p.v[22] != 0) {
+                            self.pos = next;
+                            self.zoom = 0;
+                            self.file_details.retain(|f| f.quality < 2);
+                            self.clamp();
+                        }
+                    }
+                }
+                VK_ADD | VK_OEM_PLUS => self.zoom = (self.zoom + 1).min(4),
+                VK_SUBTRACT | VK_OEM_MINUS => self.zoom = (self.zoom - 1).max(-2),
+                0x31 => self.zoom = 5,
+                _ => self.zoom = 0,
             }
             InvalidateRect(w, nil(), 0);
             return;
@@ -1113,10 +1191,22 @@ impl App {
                 self.check_updates(w, false);
                 return;
             }
+            UPDATE_PROGRESS => {
+                if self.checking {
+                    self.download = Some(k.min(100));
+                }
+                if !self.settings_open || self.page != 4 {
+                    return;
+                }
+            }
             UPDATE_DONE => {
+                self.download = None;
+                if matches!(k, 1..=3) {
+                    self.last_checked = Some(now());
+                }
                 self.ready = k == 3 && auto_enabled()
                     || self.ready && auxiliary("upgrade.ready").is_some_and(|p| p.is_file());
-                if l == 0 && k != 3 {
+                if l == 0 && k != 3 && !(self.settings_open && self.page == 4) {
                     self.checking = false;
                     return;
                 }
@@ -1133,12 +1223,49 @@ impl App {
                         "Update available · Select Open",
                         "Update tersedia · Pilih Buka",
                     ),
-                    _ => self.p.tr("Check failed", "Gagal mengecek versi"),
+                    10 => self.p.tr(
+                        "Network error · Check connection",
+                        "Jaringan gagal · Cek koneksi",
+                    ),
+                    11 => self.p.tr("Request timed out", "Waktu koneksi habis"),
+                    12 => self.p.tr(
+                        "GitHub access limited · Retry later",
+                        "Akses GitHub dibatasi · Coba nanti",
+                    ),
+                    13 => self.p.tr(
+                        "GitHub unavailable · Retry later",
+                        "GitHub bermasalah · Coba nanti",
+                    ),
+                    14 => self
+                        .p
+                        .tr("Invalid release metadata", "Metadata rilis tidak valid"),
+                    15 => self.p.tr(
+                        "Release or files unavailable",
+                        "Rilis atau berkas belum tersedia",
+                    ),
+                    16 => self.p.tr(
+                        "Verification failed · Update blocked",
+                        "Verifikasi gagal · Update diblokir",
+                    ),
+                    17 => self.p.tr("Cannot save update", "Gagal menyimpan pembaruan"),
+                    18 => self.p.tr(
+                        "Unexpected download address",
+                        "Alamat unduhan tidak dikenali",
+                    ),
+                    19 => self
+                        .p
+                        .tr("HTTP request rejected", "Permintaan HTTP ditolak"),
+                    _ => self.p.tr("Updater did not finish", "Updater tidak selesai"),
                 };
             }
             STORAGE_DONE => self.finish_io(w),
             WIN_V if self.p.v[5] == 0 => return,
             AFTER_OPEN => {
+                let dc = GetDC(w);
+                if !dc.is_null() {
+                    self.fast_display = GetDeviceCaps(dc, VREFRESH as i32) >= 90;
+                    ReleaseDC(w, dc);
+                }
                 if IsWindowVisible(w) == 0 {
                     return;
                 }
@@ -1153,6 +1280,10 @@ impl App {
                 if !redraw {
                     return;
                 }
+            }
+            WM_HOTKEY if (30..=33).contains(&k) => {
+                self.quick_paste(w, k);
+                return;
             }
             WM_HOTKEY if k == 2 && shortcut::registered() && self.p.v[5] != 0 => self.show(w),
             WM_HOTKEY
@@ -1356,6 +1487,7 @@ impl App {
                         self.act(w, 7)
                     }
                     VK_F3 | VK_SPACE if l & (1 << 30) == 0 => {
+                        self.zoom = 0;
                         if let Some(&i) = self.list().get(self.pos) {
                             let c = &self.h.0[i];
                             self.preview = !(c.private && self.p.v[6] == 0
@@ -1434,6 +1566,7 @@ impl App {
 }
 
 include!("paint.rs");
+include!("list_motion.rs");
 fn color(c: u32) -> u32 {
     (c & 255) << 16 | (c & 0xff00) | (c >> 16)
 }
@@ -1778,6 +1911,7 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
                         a.inbox = Inbox::default();
                         a.search.valid = false;
                         a.selection = Selection::default();
+                        KillTimer(w, 19);
                         let _ = purge_session();
                     }
                 }
@@ -1815,6 +1949,7 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
             STATE.with(|s| {
                 if let Ok(mut a) = s.try_borrow_mut() {
                     a.end_edit(w);
+                    a.list_motion = None;
                     a.transitions.clear();
                     a.pointer.hot = Hit::None;
                     a.hint = false;
@@ -1854,6 +1989,7 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
             STATE.with(|s| {
                 if let Ok(mut a) = s.try_borrow_mut() {
                     a.end_edit(w);
+                    a.list_motion = None;
                     a.transitions.clear();
                     a.pointer.hot = Hit::None;
                     a.hint = false;
@@ -1894,11 +2030,17 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
             return DefWindowProcW(w, m, k, l);
         }
         WM_DPICHANGED => {
+            STATE.with(|s| {
+                if let Ok(mut a) = s.try_borrow_mut() {
+                    a.list_motion = None;
+                }
+            });
             KillTimer(w, 4);
             clear_fade(w);
             STATE.with(|s| {
                 if let Ok(mut a) = s.try_borrow_mut() {
                     a.end_edit(w);
+                    a.list_motion = None;
                     a.transitions.clear();
                     a.pointer.hot = Hit::None;
                     a.hint = false;
@@ -1955,7 +2097,7 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
             STATE.with(|s| {
                 if let Ok(mut a) = s.try_borrow_mut() {
                     a.excluded.refresh();
-                    if a.p.v[21] == 1 || (a.settings_open && a.page == 4) {
+                    if a.p.v[21] == 1 && !a.settings_open {
                         a.ram = memory();
                     }
                 }
@@ -2000,15 +2142,16 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
                 }
             });
 
+            quick_keys(w, false);
             UnregisterHotKey(w, 1);
             RemoveClipboardFormatListener(w);
             PostQuitMessage(0);
         }
         EXPORT_DONE | AUTO_CHECK | WM_COMMAND | EDIT_PASS | EDIT_DONE | INFO_DONE | MEDIA_DONE
-        | AFTER_OPEN | RECONNECT | UPDATE_DONE | STORAGE_DONE | WM_HOTKEY | WIN_V | OPEN_PANEL
-        | OPEN_SETTINGS | WM_CLIPBOARDUPDATE | WM_TIMER | WM_LBUTTONUP | WM_MOUSEMOVE
-        | WM_MOUSELEAVE | WM_LBUTTONDOWN | WM_CAPTURECHANGED | WM_CANCELMODE | WM_MOUSEWHEEL
-        | WM_KEYDOWN | WM_CHAR => {
+        | AFTER_OPEN | RECONNECT | UPDATE_PROGRESS | UPDATE_DONE | STORAGE_DONE | WM_HOTKEY
+        | WIN_V | OPEN_PANEL | OPEN_SETTINGS | WM_CLIPBOARDUPDATE | WM_TIMER | WM_LBUTTONUP
+        | WM_MOUSEMOVE | WM_MOUSELEAVE | WM_LBUTTONDOWN | WM_CAPTURECHANGED | WM_CANCELMODE
+        | WM_MOUSEWHEEL | WM_KEYDOWN | WM_CHAR => {
             let open = if matches!(m, WIN_V | WM_HOTKEY | OPEN_PANEL | OPEN_SETTINGS)
                 && IsWindowVisible(w) == 0
             {
@@ -2044,6 +2187,7 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
                         | AFTER_OPEN
                         | RECONNECT
                         | WM_HOTKEY
+                        | UPDATE_PROGRESS
                         | UPDATE_DONE
                         | STORAGE_DONE
                         | WIN_V
@@ -2079,6 +2223,9 @@ pub unsafe fn run() {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     let id = w!("RelayClip.Panel.v1");
     let args: Vec<_> = std::env::args().skip(1).collect();
+    if args.len() == 1 && matches!(args[0].as_str(), "--fetch-release" | "--probe-release") {
+        std::process::exit(worker_result(check_version(args[0] == "--fetch-release")));
+    }
     if args.iter().any(|s| s == "--verify-install") {
         let ok = std::env::current_exe()
             .ok()
@@ -2245,9 +2392,20 @@ pub unsafe fn run() {
     }
     STATE.with(|s| {
         let mut a = s.borrow_mut();
+        a.last_checked = auxiliary("updates.last")
+            .and_then(|p| {
+                fs::metadata(p)
+                    .ok()?
+                    .modified()
+                    .ok()?
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .ok()
+            })
+            .map(|t| t.as_secs());
         if a.p.remember {
             let p = a.p.clone();
             restore_session(&mut a.h, &p);
+            a.checkpoint(w, false);
             a.expiry(w);
         }
     });
@@ -2261,6 +2419,9 @@ pub unsafe fn run() {
         PostMessageW(w, AUTO_CHECK, 0, 0);
     }
     let registered = hotkey(w, shortcut);
+    if auxiliary("quick.on").is_some_and(|p| p.is_file()) && quick_keys(w, true) {
+        STATE.with(|s| s.borrow_mut().quick = true);
+    }
     if !registered {
         alert(alert_text(
             "Shortcut in use. Open Vector.exe or change the shortcut in Settings.",
@@ -2284,6 +2445,12 @@ pub unsafe fn run() {
     while GetMessageW(&mut msg, nil(), 0, 0) > 0 {
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
+    }
+    if STATE.with(|s| s.borrow().restart_update) {
+        drop(_instance_guard);
+        if let Ok(exe) = std::env::current_exe() {
+            let _ = std::process::Command::new(exe).spawn();
+        }
     }
 }
 
@@ -2394,6 +2561,17 @@ fn panel_toggle_windows() {
             a.search.valid = false;
         });
         SendMessageW(w, WM_HOTKEY, 1, 0);
+        UpdateWindow(w);
+        STATE.with(|s| {
+            let mut a = s.borrow_mut();
+            let count = a.h.0.len();
+            a.animate = true;
+            a.p.v[23] = 0;
+            a.remove_selection(w, Some(0));
+            assert_eq!(a.h.0.len() + 1, count);
+            a.undo_removal(w);
+            assert_eq!(a.h.0.len(), count);
+        });
         SendMessageW(w, FILTER_MENU, 0, 0);
         UpdateWindow(w);
         STATE.with(|s| assert!(s.borrow().fly.is_some()));

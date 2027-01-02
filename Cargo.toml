@@ -1,12 +1,13 @@
 [package]
 name="vector-clip"
-version="1.4.0"
+version="1.5.0"
 edition="2021"
 license="MIT"
 description="A lightweight Windows clipboard manager for text, images, files and videos"
-repository="https://github.com/VFadhila97/Vector"
+repository="https://github.com/Arravellion/Vector"
 readme="README.md"
 [dependencies]
+json="0.12.4"
 png="0.18"
 
 [target.'cfg(windows)'.dependencies]

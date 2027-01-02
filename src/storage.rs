@@ -37,6 +37,19 @@ unsafe fn transaction(op: DiskOp, h: History, p: Prefs) -> Option<History> {
     }
 }
 impl App {
+    // A single delayed write per burst. Explicit removal invalidates older recovery data.
+    unsafe fn checkpoint(&self, w: HWND, removed: bool) {
+        KillTimer(w, 19);
+        if self.p.remember && !self.private_session {
+            if removed {
+                let _ = purge_session();
+            }
+            if !(self.locked && self.p.clear_lock) && self.h.0.iter().any(|c| !c.pin && !c.private)
+            {
+                SetTimer(w, 19, 2500, None);
+            }
+        }
+    }
     unsafe fn begin_io(&mut self, w: HWND, op: DiskOp, h: History) {
         if self.job.is_some() {
             return;
@@ -60,8 +73,10 @@ impl App {
     }
     unsafe fn finish_io(&mut self, w: HWND) {
         let Some(job) = self.job.take() else { return };
+        let before = self.snapshot(w);
         if let Ok(Some(h)) = job.join() {
             self.h = h;
+            self.checkpoint(w, true);
             self.search.valid = false;
             self.status = self.p.tr("Saved", "Tersimpan");
         } else {
@@ -75,6 +90,7 @@ impl App {
             self.search.valid = false;
         }
         self.clamp();
+        self.animate_list(w, before);
         let queued = std::mem::take(&mut self.inbox.0);
         self.receive(w, queued.into_iter());
     }

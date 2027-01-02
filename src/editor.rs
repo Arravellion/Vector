@@ -97,7 +97,13 @@ impl App {
             };
             let c = &self.h.0[i];
             if self.naming.is_some() {
-                c.custom.as_deref().unwrap_or("").encode_utf16().collect()
+                match self.name_mode {
+                    75 => "",
+                    76 => c.alias.as_deref().unwrap_or(""),
+                    _ => c.custom.as_deref().unwrap_or(""),
+                }
+                .encode_utf16()
+                .collect()
             } else {
                 if c.format != 13 || c.private && self.p.v[6] == 0 {
                     return;
@@ -215,6 +221,30 @@ impl App {
             return;
         }
         if let Some(key) = naming {
+            if self.name_mode == 75 {
+                self.separator = String::from_utf16_lossy(&text);
+                self.choose_action(w, 75);
+                self.separator = String::new();
+                return;
+            }
+            if self.name_mode == 76 {
+                if !self.private_session && self.job.is_none() {
+                    let mut h = self.h.clone();
+                    if let Some(c) =
+                        h.0.iter_mut()
+                            .find(|c| c.pin && Arc::as_ptr(&c.data) == key.as_ptr())
+                    {
+                        let raw = String::from_utf16_lossy(&text);
+                        let name = raw.trim();
+                        if name.chars().any(char::is_control) {
+                            return;
+                        }
+                        c.alias = (!name.is_empty()).then(|| Arc::from(name));
+                        self.begin_io(w, DiskOp::Save, h);
+                    }
+                }
+                return;
+            }
             if let (Some(pos), Some(name)) = (
                 self.list()
                     .iter()
@@ -373,7 +403,7 @@ impl App {
                     self.status = self.p.tr("Text too long", "Teks terlalu panjang");
                 }
             }
-            50..=53 => {
+            50..=53 | 70..=75 | 80..=88 => {
                 let Some(&i) = self.list().get(self.pos) else {
                     return;
                 };
@@ -386,7 +416,7 @@ impl App {
                         let Some(paths) = c.paths() else { return };
                         paths.join("\r\n")
                     }
-                    51 => {
+                    51 | 70..=75 => {
                         let Some(clips) = self.selection.ordered(&self.h, self.p.v[6] == 0) else {
                             return;
                         };
@@ -398,7 +428,16 @@ impl App {
                             self.status = self.p.tr("Select text only", "Pilih teks saja");
                             return;
                         };
-                        lines.join("\r\n")
+                        merge_lines(&lines, id, &self.separator)
+                    }
+                    80..=88 => {
+                        let Some(value) = c.full_text().and_then(|s| transform(&s, id)) else {
+                            self.status = self
+                                .p
+                                .tr("Cannot transform selection", "Format tidak sesuai");
+                            return;
+                        };
+                        value
                     }
                     52 => {
                         let Some(text) = c.full_text() else { return };
@@ -522,7 +561,8 @@ impl App {
                     self.clamp();
                 }
             }
-            47 => {
+            47 | 76 | 77 => {
+                self.name_mode = if id == 77 { 75 } else { id };
                 if let Some(&i) = self.list().get(self.pos) {
                     self.naming = Some(Arc::downgrade(&self.h.0[i].data));
                     self.begin_edit(w, true);
@@ -608,6 +648,37 @@ unsafe fn popup(w: HWND, l: isize) {
                 if clean_url(&c.label).is_some() {
                     add(49, p.tr("Copy clean URL", "Salin URL bersih"));
                 }
+                let sub = CreatePopupMenu();
+                if !sub.is_null() {
+                    menu_label(
+                        sub,
+                        0,
+                        80,
+                        p.tr("Remove duplicate lines", "Hapus baris duplikat"),
+                    );
+                    menu_label(sub, 0, 81, p.tr("Remove indentation", "Hapus indentasi"));
+                    if c.label.trim_start().starts_with(['{', '[']) {
+                        menu_label(sub, 0, 82, "Format JSON");
+                        menu_label(sub, 0, 83, "Minify JSON");
+                    }
+                    if is_link(&c.label) {
+                        menu_label(sub, 0, 84, p.tr("Copy domain", "Salin domain"));
+                    }
+                    if c.label.starts_with("mailto:") {
+                        menu_label(sub, 0, 88, p.tr("Copy email", "Salin email"));
+                    }
+                    if hex_color(&c.label).is_some() {
+                        for (i, label) in [(85, "RGB"), (86, "HEX"), (87, "HSL")] {
+                            menu_label(sub, 0, i, label);
+                        }
+                    }
+                    menu_label(
+                        menu,
+                        MF_POPUP,
+                        sub as usize,
+                        p.tr("Transform and copy", "Ubah dan salin"),
+                    );
+                }
                 add(59, p.tr("Paste uppercase", "Tempel huruf besar"));
                 add(60, p.tr("Paste lowercase", "Tempel huruf kecil"));
                 add(61, p.tr("Paste Markdown", "Tempel Markdown"));
@@ -636,8 +707,30 @@ unsafe fn popup(w: HWND, l: isize) {
                 add(52, p.tr("Copy as Markdown", "Salin sebagai Markdown"));
             }
             if !a.selection.keys.is_empty() {
-                add(51, p.tr("Join selected text", "Gabungkan teks"));
+                let sub = CreatePopupMenu();
+                if !sub.is_null() {
+                    for (id, name) in [
+                        (51, p.tr("New line", "Baris baru")),
+                        (70, p.tr("Space", "Spasi")),
+                        (71, p.tr("Comma", "Koma")),
+                        (72, "Tab"),
+                        (73, p.tr("Numbered", "Bernomor")),
+                        (74, "Markdown"),
+                        (77, p.tr("Custom…", "Kustom…")),
+                    ] {
+                        menu_label(sub, 0, id, name);
+                    }
+                    menu_label(
+                        menu,
+                        MF_POPUP,
+                        sub as usize,
+                        p.tr("Merge and copy", "Gabung dan salin"),
+                    );
+                }
                 add(53, p.tr("Pin selected", "Pin pilihan"));
+            }
+            if c.pin && !a.private_session && !c.private {
+                add(76, p.tr("Rename favorite…", "Ubah label favorit…"));
             }
             add(3, if c.pin { "Unpin" } else { "Pin" });
             add(

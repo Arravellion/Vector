@@ -177,6 +177,21 @@ jobs:
           with (out / "SHA256SUMS.txt").open("w", encoding="ascii", newline="\n") as checks:
               for file in (archive, setup):
                   print(hashlib.sha256(file.read_bytes()).hexdigest(), file.name, sep="  ", file=checks)
+      - name: Check stable release assets against the updater
+        if: github.event_name == 'push' && github.ref_type == 'tag' && !contains(github.ref_name, '-') && !contains(github.ref_name, '+')
+        shell: python
+        run: |
+          import json, os, subprocess
+          from pathlib import Path
+          tag = os.environ["GITHUB_REF_NAME"]
+          base = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/{tag}/"
+          files = [*Path("release").glob("*.exe"), Path("release/SHA256SUMS.txt")]
+          assets = [dict(name=p.name, size=p.stat().st_size, state="uploaded", browser_download_url=base+p.name) for p in files]
+          obj = dict(tag_name=tag, draft=False, prerelease=False, assets=assets)
+          fixture = Path(os.environ["RUNNER_TEMP"]) / "vector-release.json"
+          fixture.write_text(json.dumps(obj), encoding="utf-8")
+          os.environ["VECTOR_RELEASE_FIXTURE"] = str(fixture)
+          subprocess.run(["cargo", "test", "--locked", "check_supplied_github_metadata"], check=True)
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'push' && github.ref_type == 'tag'
         with:
