@@ -40,7 +40,7 @@ impl App {
     // A single delayed write per burst. Explicit removal invalidates older recovery data.
     unsafe fn checkpoint(&self, w: HWND, removed: bool) {
         KillTimer(w, 19);
-        if self.p.remember && !self.private_session {
+        if self.p.remember && !self.private_session && !self.privacy {
             if removed {
                 let _ = purge_session();
             }

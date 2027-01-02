@@ -18,6 +18,10 @@ impl App {
         self.motion = None;
         self.list_motion = None;
         self.file_details = Vec::new();
+        self.diag_data = None;
+        self.draft_stats.clear();
+        self.bad_mini = Vec::new();
+        self.flash = None;
         self.search = SearchCache::default();
         self.query = Vec::new();
         self.preview = false;
@@ -64,7 +68,9 @@ impl App {
         if self.job.is_some() {
             return;
         }
-        KillTimer(w, 12);
+        if self.selection.undo.len() <= 1 {
+            KillTimer(w, 12);
+        }
         let before = self.snapshot(w);
         if self.selection.restore(&mut self.h, &self.p) {
             self.checkpoint(w, false);
@@ -109,10 +115,17 @@ unsafe fn drag_out(w: HWND, c: &Clip) -> Option<()> {
 
 impl App {
     unsafe fn start_batch(&mut self, w: HWND) {
-        if self.target.is_null() || self.target == w || self.privacy || self.job.is_some() {
+        if self.target.is_null()
+            || self.target == w
+            || self.privacy
+            || self.job.is_some()
+            || self.private_session
+            || self.locked
+            || self.paused
+        {
             return;
         }
-        let Some(clips) = self.selection.ordered(&self.h, self.p.v[6] == 0) else {
+        let Some(clips) = self.selection.ordered(&self.h, true) else {
             self.status = self.p.tr("Check selected clips", "Periksa item pilihan");
             return;
         };
@@ -211,6 +224,7 @@ impl App {
 // A manual queue holds weak references and never registers a background hotkey.
 #[derive(Default)]
 struct ManualQueue {
+    paused: bool,
     items: std::collections::VecDeque<Weak<Payload>>,
     total: usize,
     target: HWND,
@@ -227,6 +241,9 @@ impl App {
             || self.private_session
         {
             self.manual = ManualQueue::default();
+            return;
+        }
+        if self.manual.paused {
             return;
         }
         if let Some(pos) = self.list().iter().position(|&i| {
@@ -260,6 +277,7 @@ impl App {
             return;
         };
         self.manual = ManualQueue {
+            paused: false,
             target: self.target,
             total: items.len(),
             items: items.iter().map(|c| Arc::downgrade(&c.data)).collect(),
@@ -318,6 +336,26 @@ impl App {
         }
         let mut time = zeroed();
         windows_sys::Win32::System::SystemInformation::GetLocalTime(&mut time);
+        let raw = if raw.contains("{{uuid}}") {
+            let mut u = zeroed();
+            if windows_sys::Win32::System::Com::CoCreateGuid(&mut u) < 0 {
+                return;
+            }
+            let tail = u.data4.map(|b| format!("{b:02x}")).join("");
+            raw.replace(
+                "{{uuid}}",
+                &format!(
+                    "{:08x}-{:04x}-{:04x}-{}-{}",
+                    u.data1,
+                    u.data2,
+                    u.data3,
+                    &tail[..4],
+                    &tail[4..]
+                ),
+            )
+        } else {
+            raw
+        };
         let txt = expand_template(
             &raw,
             &format!("{:04}-{:02}-{:02}", time.wYear, time.wMonth, time.wDay),

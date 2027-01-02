@@ -1,5 +1,19 @@
 thread_local! {static SURFACE:RefCell<Option<Canvas>>=const{RefCell::new(None)};}
+struct OwnedIcon(HICON);
+impl Drop for OwnedIcon {
+    fn drop(&mut self) {
+        unsafe {
+            DestroyIcon(self.0);
+        }
+    }
+}
+thread_local! {
+static ICONS:RefCell<Vec<((usize,u32),OwnedIcon)>>=const{RefCell::new(Vec::new())};
+static FRAME_US:std::cell::Cell<u128>=const{std::cell::Cell::new(0)};
+static DRAG_BLITS:std::cell::Cell<usize>=const{std::cell::Cell::new(0)};
+}
 fn release_surface() {
+    ICONS.with(|v| v.borrow_mut().clear());
     SURFACE.with(|s| {
         if let Ok(mut slot) = s.try_borrow_mut() {
             slot.take();
@@ -37,7 +51,14 @@ unsafe fn client_scale(w: HWND) -> u32 {
     ((r.right * 96 + WIDTH / 2) / WIDTH).max(1) as u32
 }
 unsafe fn paint(w: HWND) {
+    let started = std::time::Instant::now();
     let mut ps = zeroed();
+    let region = if MOVING.get().is_none() {
+        CreateRectRgn(0, 0, 0, 0)
+    } else {
+        nil()
+    };
+    let complex = !region.is_null() && GetUpdateRgn(w, region, 0) == COMPLEXREGION;
     let dc = BeginPaint(w, &mut ps);
     let r = ps.rcPaint;
     let dpi = client_scale(w);
@@ -47,6 +68,7 @@ unsafe fn paint(w: HWND) {
         };
         if MOVING.get().is_some() && STATE.with(|s| s.try_borrow().is_ok_and(|a| !a.privacy)) {
             if let Some(c) = buf.as_ref().filter(|c| c.5 == dpi) {
+                DRAG_BLITS.set(DRAG_BLITS.get() + 1);
                 BitBlt(
                     dc,
                     r.left,
@@ -111,7 +133,11 @@ unsafe fn paint(w: HWND) {
                     c.6.borrow_mut().0.truncate(a.visible_rows)
                 }
                 let saved = SaveDC(c.0);
-                IntersectClipRect(c.0, r.left, r.top, r.right, r.bottom);
+                if complex && !fresh && saved != 0 {
+                    SelectClipRgn(c.0, region);
+                } else {
+                    IntersectClipRect(c.0, r.left, r.top, r.right, r.bottom);
+                }
                 if let Some(m) = a.list_motion.as_ref().filter(|m| {
                     m.old.dpi == dpi
                         && !a.settings_open
@@ -151,7 +177,11 @@ unsafe fn paint(w: HWND) {
             }
         });
     });
+    if !region.is_null() {
+        DeleteObject(region);
+    }
     EndPaint(w, &ps);
+    FRAME_US.set(started.elapsed().as_micros());
 }
 unsafe fn font(dc: HDC, size: i32, dpi: u32) -> HFONT {
     let create = |family| {
@@ -203,12 +233,29 @@ impl Canvas {
             return false;
         };
         unsafe {
-            let hwnd = window as HWND;
-            let mut current = 0;
-            if GetWindowThreadProcessId(hwnd, &mut current) == 0 || current != pid {
-                return false;
-            }
-            let icon = GetClassLongPtrW(hwnd, GCLP_HICON) as HICON;
+            let icon = ICONS.with(|slot| {
+                let mut icons = slot.borrow_mut();
+                if let Some((_, h)) = icons.iter().find(|(k, _)| *k == (window, pid)) {
+                    return h.0;
+                }
+                let hwnd = window as HWND;
+                let mut current = 0;
+                if GetWindowThreadProcessId(hwnd, &mut current) == 0 || current != pid {
+                    return nil();
+                }
+                let icon = GetClassLongPtrW(hwnd, GCLP_HICON) as HICON;
+                if icon.is_null() {
+                    return nil();
+                }
+                let owned = CopyIcon(icon);
+                if !owned.is_null() {
+                    if icons.len() >= ROWS {
+                        icons.remove(0);
+                    }
+                    icons.push(((window, pid), OwnedIcon(owned)));
+                }
+                owned
+            });
             if icon.is_null() {
                 return false;
             }
@@ -226,9 +273,18 @@ impl Canvas {
             ) != 0
         }
     }
-    fn thumb(&self, c: &Clip, y: i32) {
+    fn thumb(&self, c: &Clip, y: i32, lazy: bool) {
         unsafe {
             let mut cache = self.6.borrow_mut();
+            if lazy
+                && !cache
+                    .0
+                    .iter()
+                    .any(|t| t.key.as_ptr() == Arc::as_ptr(&c.data))
+            {
+                self.rounded(Area(22, y + 11, 46, 38), 4, EDGE);
+                return;
+            }
             let Some(t) = cache.scaled(c, self.5) else {
                 return;
             };

@@ -13,7 +13,13 @@ fn remaining(c: &Clip, age: u64, short: bool, t: u64) -> Option<u64> {
     (end != u64::MAX).then(|| end.saturating_sub(t))
 }
 fn expand_template(raw: &str, date: &str, time: &str) -> String {
-    raw.replace("{{date}}", date).replace("{{time}}", time)
+    let mut parts = date.split('-');
+    raw.replace("{{date}}", date)
+        .replace("{{time}}", time)
+        .replace("{{datetime}}", &format!("{date} {time}"))
+        .replace("{{year}}", parts.next().unwrap_or(""))
+        .replace("{{month}}", parts.next().unwrap_or(""))
+        .replace("{{day}}", parts.next().unwrap_or(""))
 }
 fn email_match(text: &str) -> bool {
     let Some((user, host)) = text.trim().trim_start_matches("mailto:").split_once('@') else {
@@ -183,4 +189,29 @@ fn filter_temporary_and_masked() {
         cache.refresh(&h, &q.encode_utf16().collect::<Vec<_>>(), false, mask);
         assert_eq!(cache.result.len(), n);
     }
+}
+
+#[test]
+fn extended_template_tokens() {
+    assert_eq!(
+        expand_template(
+            "{{year}}/{{month}}/{{day}} {{datetime}} {{other}}",
+            "2027-01-02",
+            "08:59"
+        ),
+        "2027/01/02 2027-01-02 08:59 {{other}}"
+    );
+}
+#[test]
+fn credentials_and_verification_messages_are_masked() {
+    for s in [
+        "Authorization: test",
+        "kode verifikasi 554433",
+        "client_secret=example",
+        "otp: 4242",
+        "glpat-example",
+    ] {
+        assert!(sensitive(s));
+    }
+    assert!(!sensitive("notes for Monday"));
 }

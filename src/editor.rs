@@ -18,6 +18,10 @@ unsafe extern "system" fn edit_proc(
         }
         WM_KEYDOWN => {
             let key = k as u16;
+            if key == VK_F8 && draft == 1 {
+                PostMessageW(w, TOOLS, 53, 0);
+                return 0;
+            }
             if draft == 0
                 && matches!(key, VK_V | VK_RETURN | VK_Q)
                 && down(VK_CONTROL)
@@ -37,7 +41,16 @@ unsafe extern "system" fn edit_proc(
             if draft == 0
                 && (matches!(
                     key,
-                    VK_UP | VK_DOWN | VK_TAB | VK_F2 | VK_F3 | VK_F4 | VK_F5 | VK_F6 | VK_F7
+                    VK_UP
+                        | VK_DOWN
+                        | VK_TAB
+                        | VK_F2
+                        | VK_F3
+                        | VK_F4
+                        | VK_F5
+                        | VK_F6
+                        | VK_F7
+                        | VK_F8
                 ) || down(VK_CONTROL) && matches!(key, VK_L | VK_P | VK_SPACE | 0x31..=0x35))
             {
                 PostMessageW(w, EDIT_PASS, k, l);
@@ -95,7 +108,9 @@ impl App {
             return;
         }
         self.end_edit(w);
-        let mut text = if draft {
+        let mut text = if self.naming.is_some() && self.name_mode >= 100 {
+            Vec::new()
+        } else if draft {
             let Some(&i) = self.list().get(self.pos) else {
                 return;
             };
@@ -179,7 +194,9 @@ impl App {
         SendMessageW(
             e,
             EM_SETLIMITTEXT,
-            if self.naming.is_some() {
+            if self.naming.is_some() && self.name_mode >= 100 {
+                96
+            } else if self.naming.is_some() {
                 24
             } else if draft {
                 65536
@@ -197,6 +214,9 @@ impl App {
             );
         }
         ShowWindow(e, SW_SHOW);
+        if draft && self.naming.is_none() {
+            self.count_draft(w);
+        }
         if !draft {
             self.transition(w, Effect::Focus, 0., 1., 110.);
         }
@@ -228,6 +248,10 @@ impl App {
             return;
         }
         if let Some(key) = naming {
+            if self.name_mode >= 100 {
+                self.submit(w, self.name_mode, &String::from_utf16_lossy(&text), key);
+                return;
+            }
             if self.name_mode == 75 {
                 self.separator = String::from_utf16_lossy(&text);
                 self.choose_action(w, 75);
@@ -294,6 +318,12 @@ impl App {
     }
     unsafe fn choose_action(&mut self, w: HWND, id: usize) {
         match id {
+            110 => {
+                PostMessageW(w, TOOLS, 52, 0);
+            }
+            111 => {
+                PostMessageW(w, TOOLS, 51, 0);
+            }
             89..=95 | 97 => self.clipboard_tool(w, id),
             96 => self.arm_queue(w),
             54..=58 => {
@@ -671,7 +701,10 @@ unsafe fn popup(w: HWND, l: isize) {
                         menu_label(sub, 0, 82, "Format JSON");
                         menu_label(sub, 0, 83, "Minify JSON");
                     }
-                    if !c.private && (c.label.contains("{{date}}") || c.label.contains("{{time}}"))
+                    if !c.private
+                        && (["date", "time", "datetime", "year", "month", "day", "uuid"]
+                            .iter()
+                            .any(|v| c.label.contains(&format!("{{{{{v}}}}}"))))
                     {
                         menu_label(
                             sub,
@@ -827,6 +860,8 @@ unsafe fn popup(w: HWND, l: isize) {
                     p.tr("Undo delete    Ctrl+Z", "Batalkan hapus    Ctrl+Z"),
                 );
             }
+            add(110, p.tr("Paste special…", "Tempel khusus…"));
+            add(111, p.tr("Tools   F8", "Alat   F8"));
             add(5, p.tr("Delete", "Hapus"));
         }
         ready = true;

@@ -7,7 +7,7 @@
 
 # VECTOR
 
-**v1.6.0** · Choose **Display → Animation → Light** for control fades without panel or list motion. Use **⋯** to set a history deadline or expand a template. See [what changed](CHANGELOG.md).
+**v1.7.0** · Press **F8** for clipboard tools, panel controls and saved filters. Try **Ctrl+Shift+P** for Paste special. Choose **Display → Animation → Light** for control fades without panel or list motion. Use **⋯** to set a history deadline or expand a template. See [what changed](CHANGELOG.md).
 
 Double-click the logo area to center the panel. Press **F5** to inspect clipboard and shortcut status. Use **Shift+click** for a range or **Ctrl+Z** to restore a recent clear.
 
@@ -34,7 +34,7 @@ Try **#week app:chrome**, **ext:pdf**, **#duplicate** or **size:>1mb**. See the 
 
 | Package | Updates |
 | --- | --- |
-| Installer | Checks GitHub daily by default. A verified update installs the next time VECTOR starts after a full exit. |
+| Installer | Checks GitHub every 1, 3 or 7 days. The default is daily. A verified update installs the next time VECTOR starts after a full exit. |
 | Portable ZIP | Extract to a permanent folder. Quit VECTOR before replacing files manually. |
 
 Manage updates under **F2 → About → Auto-update**. If Relay or VECTOR 1.4.0 reports **Check failed**, quit it and run the latest installer manually once. The old updater can reject the new GitHub address. The SHA-256 file verifies integrity against the same release. The binaries are unsigned.
@@ -82,7 +82,7 @@ Try `@explorer #video` for Explorer videos or `~clpm` to find “Clipboard Manag
 | **Ctrl + F** · **F7** | Search with #video or #file · edit text before pasting |
 | **Ctrl + L** · **Esc** | Clear the search or dismiss the panel |
 | **Ctrl + click** · **Ctrl + Space** | Select unpinned rows |
-| **Delete** · **Ctrl + Z** | Remove selected rows · undo the last unpinned deletion within 10 seconds |
+| **Delete** · **Ctrl + Z** | Remove selected rows · undo up to three recent deletions within 10 seconds (4 MiB total, excludes sensitive items) |
 | **Space** or **F3** | Preview a clip outside the search field |
 | **Ctrl + Enter** | Paste selected clips in selection order |
 | **F3** then **Space** | Play a local video using its associated Windows player |

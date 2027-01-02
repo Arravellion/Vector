@@ -59,7 +59,7 @@ fn fit_small_display() {
 }
 
 fn animation_frame(seconds: f32, delta: i32) -> (i32, u8) {
-    let remaining = (1.0 - seconds / 0.115).clamp(0., 1.);
+    let remaining = (1.0 - seconds / 0.120).clamp(0., 1.);
     // Critically damped travel, normalized to land exactly at the end.
     let t = 1. - remaining;
     let tail = 9.0 * (-8.0f32).exp();
@@ -103,14 +103,14 @@ fn motion_bounds() {
 fn list_phase(ms: f32) -> (f32, f32, f32) {
     (
         ease(ms / 100.),
-        ease((ms - 30.) / 140.),
-        ease((ms - 50.) / 120.),
+        ease((ms - 25.) / 135.),
+        ease((ms - 40.) / 120.),
     )
 }
 #[test]
 fn removal_closes_gap_without_overshoot() {
     assert_eq!(list_phase(0.), (0., 0., 0.));
-    assert_eq!(list_phase(170.), (1., 1., 1.));
+    assert_eq!(list_phase(160.), (1., 1., 1.));
     for i in 0..180 {
         let (a, b, c) = list_phase(i as f32);
         let (d, e, f) = list_phase((i + 1) as f32);

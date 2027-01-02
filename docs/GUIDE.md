@@ -2,7 +2,17 @@
 
 A local clipboard manager for 64-bit Windows 10 and 11. It uses Rust and Win32/GDI and is based on the VaultClip functions by awmhathif (MIT). The dark panel uses an orange accent (#FF7733), category icons and monospaced metadata. It does not require a background service, WebView, or .NET.
 
-## VECTOR 1.6.0
+## VECTOR 1.7.0
+
+- Press F8 on the main panel for tools. Panel behavior lets you lock, center or snap the panel within eight logical pixels of a screen edge. Enable per-monitor placement and drag once on each display. VECTOR remembers up to twelve work areas. A resolution or taskbar change can create a new work area.
+- Choose Filter → Properties or Date. Enter a date as YYYY-MM-DD. F8 → Save filter keeps the last five explicitly saved searches for this Windows account using DPAPI. Avoid saving secrets. Open F8 to recall or clear these filters. Select a pin from a named collection to rename or ungroup the collection. Ungrouping keeps the pins.
+- Ctrl+Shift+P opens Paste special on eligible items. Choose quotes, Markdown, letter case, a single line, trimmed text or file paths. In F7, F8 shows editing commands. For replacement, type the literal rule old=>new on the first line, followed by the text. Save as clip adds a history entry. Ctrl+Enter pastes your edit.
+- New template tokens include {{year}}, {{month}}, {{day}}, {{datetime}} and {{uuid}}. Queue badges show paste order. Drag a queued row onto another to reorder. F8 lets you reverse, pause, skip or end the queue.
+- Ctrl+Z holds up to three groups within 4 MiB total for ten seconds after the last deletion. Sensitive, expired and oversized items cannot be restored. Under Privacy, enter an executable name such as example.exe or edit the exclusions file.
+- In About → Update options, select 1, 3 or 7 days. A staged installer can wait 24 hours before startup installation. Install now overrides the delay. Preview releases are available manually on GitHub. Automatic updates remain on stable releases.
+- Use F5 and copy the diagnostic report for the effective panel DPI, display refresh reading, last paint time and cached drag blits. For a manual comparison run Measure-Vector.ps1 -Mode All -Seconds 20. Follow each five-second cue. Hide the panel for Idle, move the pointer across rows for Hover, then move the header for Drag. Use the same display and history in both builds. The private working set is sampled at the end of each stage. Add -CopyReport to copy the measurements to the clipboard after all stages.
+
+## Existing controls
 
 - Choose Display → Animation → Full, Light or Off. Light keeps control fades and skips panel and list movement. Windows reduced motion takes precedence. Return to Full or Off before downgrading to 1.5.0 so the older settings reader accepts the saved mode.
 - Ctrl+Shift+Enter pastes a text clip as plain text. Ctrl+click unpinned clips in order, then press Ctrl+Shift+Q. Press Enter to use the current clip. Open Win+V in the same destination for the next clip. Esc in the panel cancels the manual queue. Changing the target cancels it on reopen. Private sessions, Pause and recognized sensitive clips block this feature. Ctrl+Enter still runs the automatic sequence.
@@ -48,7 +58,7 @@ VECTOR retains up to 256 paths per copy for local files and folders. Video exten
 With no selection, Ctrl+Enter uses the highlighted clip and preselects the next non-sensitive clip when you reopen VECTOR in the same target window. A new capture resets this cycle. Right-click text to paste uppercase, lowercase or Markdown.
 
 - Combine filters such as `#video @explorer`. Type `~clpm` for a case-insensitive, ordered match of “Clipboard Manager”. Use the right-click menu to filter by the source program. VECTOR keeps the program name in memory for the session when available. Pins do not persist it.
-- Ctrl+click or Ctrl+Space selects an unpinned row. Press Delete to remove the selection or Esc to deselect. Ctrl+Z restores the last unpinned row or selection for up to 10 seconds. Undo ends on a new capture, hiding the panel, privacy mode or entering settings. Clear history and pinned deletions are permanent.
+- Ctrl+click or Ctrl+Space selects an unpinned row. Press Delete to remove the selection or Esc to deselect. Use Ctrl+Z for eligible recent deletions. Undo ends on a new capture, hiding the panel, privacy mode or entering settings. Pinned deletions are permanent.
 - Drag a row into an application that accepts the corresponding Windows format. Dragging requests a copy. Drop files from Explorer onto VECTOR to add paths while capture is enabled.
 - Press F3 for a larger shell thumbnail when available. With previews enabled, Space opens the selected local video in its default player. VECTOR does not play media in the background or open web links automatically.
 

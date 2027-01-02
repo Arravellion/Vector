@@ -142,7 +142,7 @@ static void render(HWND w){
         foot=sizeLabel;
     }
     if(!removeMode&&!repair&&*arg[2]&&stage==OPTIONS){
-        text(d,rect(28,85,504,22),T("Smoother panel, manual queue and temporary clips","Panel lebih halus, antrean manual dan item sementara"),13,500,DIM,0);
+        text(d,rect(28,85,504,22),T("Panel controls, saved filters and paste tools","Kontrol panel, filter tersimpan dan alat tempel"),13,500,DIM,0);
     }
     if(removeMode){
         labels[0]=T("Delete history, favorites, backups, settings and cache","Hapus riwayat, favorit, cadangan, pengaturan dan cache");
@@ -159,7 +159,7 @@ static void render(HWND w){
     }else if(stage==DONE){
         labels[0]=T("Launch VECTOR","Buka VECTOR");
         labels[6]=T("Finish","Selesai");
-        LPCWSTR tips[]={T("F2   Settings","F2   Setelan"),T("F3   Inspector","F3   Inspektur"),T("F5   Diagnostics","F5   Diagnostik")};
+        LPCWSTR tips[]={T("F2   Settings","F2   Setelan"),T("F8   Tools","F8   Alat"),T("F5   Diagnostics","F5   Diagnostik")};
         for(int i=0;i<3;i++){
             RECT r=rect(28+i*170,163,164,36);card(d,r,CARD,8);
             text(d,r,tips[i],13,500,FG,DT_CENTER);

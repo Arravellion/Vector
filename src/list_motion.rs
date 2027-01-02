@@ -170,14 +170,14 @@ impl ListMotion {
                     y(i),
                     y(i + 1) - y(i),
                     y(i),
-                    (px(9, d) as f32 * fade) as i32,
+                    (px(8, d) as f32 * fade) as i32,
                     1. - fade,
                 );
             }
         }
         for (i, key) in self.new.keys.iter().enumerate() {
             let prev = self.old.keys.iter().position(|k| k.ptr_eq(key));
-            let offset = prev.map_or(px(7, d), |p| y(p) - y(i));
+            let offset = prev.map_or(if i == 0 { -px(5, d) } else { px(5, d) }, |p| y(p) - y(i));
             let dest = y(i) + (offset as f32 * (1. - slide)).round() as i32;
             copy(
                 &self.new.tile,

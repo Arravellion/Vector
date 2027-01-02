@@ -137,7 +137,7 @@ impl App {
         };
         let anchor = if let Some((point, _)) = caret {
             point
-        } else if self.p.v[18] == 0 && self.p.placed {
+        } else if self.p.v[18] == 0 && self.p.placed && !self.extras.monitors {
             POINT {
                 x: self.p.x,
                 y: self.p.y,
@@ -149,7 +149,13 @@ impl App {
         let d = fit_scale(self.p.scale(d), r.right - r.left, r.bottom - r.top);
         let size = (px(WIDTH, d), px(HEIGHT, d));
         let area = (r.left, r.top, r.right, r.bottom);
-        let (x, y) = if let Some((point, top)) = caret {
+        let (x, y) = if self.extras.monitors && self.p.v[18] == 0 && self.p.placed {
+            let (x, y) = self.extras.position(r, size);
+            (
+                x.min(r.right - size.0).max(r.left),
+                y.min(r.bottom - size.1).max(r.top),
+            )
+        } else if let Some((point, top)) = caret {
             caret_origin((point.x, point.y), top, area, size, px(8, d))
         } else {
             self.p
@@ -182,9 +188,10 @@ impl App {
         let t = now();
         let old = self.h.0.len();
         let mut next = None;
-        self.selection
-            .undo
-            .retain(|(_, c)| remaining(c, age, self.p.expire_private, t) != Some(0));
+        for group in &mut self.selection.undo {
+            group.retain(|(_, c)| remaining(c, age, self.p.expire_private, t) != Some(0));
+        }
+        self.selection.undo.retain(|v| !v.is_empty());
         self.h.0.retain(|c| {
             let Some(remaining) = remaining(c, age, self.p.expire_private, t) else {
                 return true;
@@ -222,6 +229,10 @@ impl App {
         self.cursor = if self.page == 4 { 2 } else { 0 };
     }
     unsafe fn change(&mut self, w: HWND, i: usize) {
+        if matches!(i, 49..=51 | 9) {
+            PostMessageW(w, TOOLS, i, 0);
+            return;
+        }
         if self.ask != Some(i) && self.ask.is_some() {
             self.option = None;
         }
@@ -553,6 +564,9 @@ impl App {
             }
             33 if self.ready && auto_enabled() => {
                 if confirmed {
+                    if let Some(f) = auxiliary("defer.update") {
+                        let _ = fs::remove_file(f);
+                    }
                     self.restart_update = true;
                     PostMessageW(w, WM_CLOSE, 0, 0);
                 } else {
@@ -594,7 +608,7 @@ impl App {
                 }
             }
             30 => open_file(w, "ms-settings:clipboard"),
-            9 => auxiliary("exclude.txt").is_some_and(|f| {
+            109 => auxiliary("exclude.txt").is_some_and(|f| {
                 if let Some(parent) = f.parent() {
                     let _ = fs::create_dir_all(parent);
                 }
@@ -645,6 +659,8 @@ impl App {
                     false
                 } else {
                     self.p = next;
+                    self.extras = Extras::default();
+                    self.extras.save();
                     self.place(w);
                     true
                 }

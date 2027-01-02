@@ -207,12 +207,32 @@ unsafe fn capture_inner(
     let mut busy = false;
     let mut png = None;
     if p.v[8] == 0 {
-        for f in [
-            8,
-            17,
+        let formats = [
             RegisterClipboardFormatW(w!("PNG")),
             RegisterClipboardFormatW(w!("image/png")),
-        ] {
+        ];
+        // Keep large PNG captures compressed when both clipboard formats are offered.
+        for f in formats {
+            if f == 0 || IsClipboardFormatAvailable(f) == 0 {
+                continue;
+            }
+            // Look at the PNG header before requesting a synthesized DIB.
+            if let Some(Some(c)) = with_clipboard_bytes(f, p.single() + 256, |b| {
+                if b.get(..8)? != b"\x89PNG\r\n\x1a\n" {
+                    return None;
+                }
+                let width = u32::from_be_bytes(b.get(16..20)?.try_into().ok()?) as usize;
+                let height = u32::from_be_bytes(b.get(20..24)?.try_into().ok()?) as usize;
+                let size = width.checked_mul(height)?.checked_mul(4)?;
+                if size < 2 * MB || size.checked_add(40)? > p.single() || b.len() >= size {
+                    return None;
+                }
+                png_clip(b.to_vec(), p.single())
+            }) {
+                return Ok(Some(c));
+            }
+        }
+        for f in [8, 17, formats[0], formats[1]] {
             if f == 0 || IsClipboardFormatAvailable(f) == 0 {
                 continue;
             }
@@ -308,6 +328,13 @@ const WIN_V: u32 = WM_APP + 4;
 const OPEN_SETTINGS: u32 = WM_APP + 5;
 #[derive(Default)]
 struct App {
+    flash: Option<(Weak<Payload>, std::time::Instant)>,
+    diag_data: Option<[(&'static str, String); 9]>,
+    draft_stats: String,
+    extras: Extras,
+    hz: i32,
+    thumb_job: Option<std::thread::JoinHandle<(u32, Weak<Payload>, Option<Mini>)>>,
+    bad_mini: Vec<Weak<Payload>>,
     p: Prefs,
     selection: Selection,
     drag_start: Option<(i32, i32, Weak<Payload>)>,
@@ -390,6 +417,7 @@ struct App {
     search: SearchCache,
 }
 thread_local! {static STATE:RefCell<App>=RefCell::new(App::default());}
+include!("workbench.rs");
 include!("editor.rs");
 include!("flyout.rs");
 include!("media.rs");
@@ -579,11 +607,12 @@ impl App {
                         return;
                     }
                     if write(w, &self.h.0[i]) {
-                        if self
-                            .manual
-                            .items
-                            .front()
-                            .is_some_and(|k| k.as_ptr() == Arc::as_ptr(&self.h.0[i].data))
+                        if !self.manual.paused
+                            && self
+                                .manual
+                                .items
+                                .front()
+                                .is_some_and(|k| k.as_ptr() == Arc::as_ptr(&self.h.0[i].data))
                             && self.target == self.manual.target
                             && action == 1
                         {
@@ -591,7 +620,7 @@ impl App {
                             if self.manual.items.is_empty() {
                                 self.manual = ManualQueue::default();
                             }
-                        } else {
+                        } else if !self.manual.paused {
                             self.manual = ManualQueue::default();
                         }
                         self.own = GetClipboardSequenceNumber();
@@ -755,7 +784,15 @@ impl App {
         }
         if changed {
             self.checkpoint(w, false);
+            let at_top = before.is_some() && self.top == 0 && self.list().first() == Some(&0);
             self.animate_list(w, before);
+            if at_top
+                && self.animate
+                && self.p.v[23] == 0
+                && SetTimer(w, 6, self.frame_ms(), None) != 0
+            {
+                self.flash = Some((Arc::downgrade(&self.h.0[0].data), std::time::Instant::now()));
+            }
         }
     }
     unsafe fn event(&mut self, w: HWND, m: u32, k: usize, l: isize) {
@@ -785,7 +822,11 @@ impl App {
                 return;
             }
             KillTimer(w, 19);
-            if self.p.remember && !self.private_session && save_session(&self.h).is_none() {
+            if self.p.remember
+                && !self.privacy
+                && !self.private_session
+                && save_session(&self.h).is_none()
+            {
                 let _ = purge_session();
                 self.status = self.p.tr("Checkpoint failed", "Penyimpanan sesi gagal");
             }
@@ -800,7 +841,7 @@ impl App {
         }
         if m == WM_TIMER && k == 13 {
             if let Some(t) = self.closing {
-                let p = (t.elapsed().as_secs_f32() / 0.085).min(1.);
+                let p = (t.elapsed().as_secs_f32() / 0.090).min(1.);
                 if p < 1. && IsWindowVisible(w) != 0 {
                     SetLayeredWindowAttributes(w, 0, (255. * (1. - p * p)) as u8, LWA_ALPHA);
                     return;
@@ -890,8 +931,13 @@ impl App {
             && k >> 16 == EN_CHANGE as usize
             && !self.edit.is_null()
             && l as HWND == self.edit
-            && !self.draft
         {
+            if self.draft {
+                if self.naming.is_none() {
+                    self.count_draft(w);
+                }
+                return;
+            }
             self.query = self.read_edit();
             self.pos = 0;
             self.clamp();
@@ -931,7 +977,9 @@ impl App {
                         .min(100.),
                 );
                 self.sample = sample_process();
+                self.diag_data = None;
                 self.ram = self.sample.working;
+                self.diag_data = Some(self.metrics());
                 InvalidateRect(w, nil(), 0);
             }
             return;
@@ -944,12 +992,26 @@ impl App {
             self.tick_ui(w);
             return;
         }
+        if !self.privacy
+            && m == WM_KEYDOWN
+            && !self.draft
+            && !self.preview
+            && self.fly.is_none()
+            && (k == VK_F8 as usize
+                || k == VK_P as usize && down(VK_CONTROL) && down(VK_SHIFT) && !self.settings_open)
+        {
+            if l & (1 << 30) == 0 {
+                PostMessageW(w, TOOLS, if k == VK_F8 as usize { 51 } else { 52 }, 0);
+            }
+            return;
+        }
         if !self.privacy && m == WM_KEYDOWN && k == VK_F5 as usize && l & (1 << 30) == 0 {
             self.settings(true);
             self.diag = true;
             self.page = 4;
             self.cursor = 2;
             self.sample = sample_process();
+            self.diag_data = None;
             self.ram = self.sample.working;
             self.cpu = None;
             self.cpu_start = cpu_ticks().map(|n| (std::time::Instant::now(), n));
@@ -1021,6 +1083,18 @@ impl App {
         if m == WM_KEYDOWN && k == VK_F4 as usize && l & (1 << 30) == 0 {
             self.selection = Selection::default();
             self.privacy = !self.privacy;
+            self.manual = ManualQueue::default();
+            self.batch.clear();
+            self.pending = 0;
+            self.list_motion = None;
+            self.flash = None;
+            if self.privacy {
+                KillTimer(w, 19);
+                self.file_details = Vec::new();
+                release_surface();
+            } else {
+                self.checkpoint(w, false);
+            }
             self.preview = false;
             self.query.clear();
             KillTimer(w, 1);
@@ -1184,6 +1258,10 @@ impl App {
                     self.p.tr("Export incomplete", "Ekspor tidak lengkap")
                 };
             }
+            THUMB_DONE => {
+                self.finish_mini(w);
+                return;
+            }
             INFO_DONE => {
                 if let Some(t) = self.info_job.take().and_then(|j| j.join().ok().flatten()) {
                     if IsWindowVisible(w) != 0
@@ -1311,7 +1389,8 @@ impl App {
             AFTER_OPEN => {
                 let dc = GetDC(w);
                 if !dc.is_null() {
-                    self.fast_display = GetDeviceCaps(dc, VREFRESH as i32) >= 90;
+                    self.hz = GetDeviceCaps(dc, VREFRESH as i32);
+                    self.fast_display = self.hz >= 90;
                     ReleaseDC(w, dc);
                 }
                 if IsWindowVisible(w) == 0 {
@@ -1760,6 +1839,10 @@ unsafe fn reconnect_listener(w: HWND) {
 }
 unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
     match m {
+        TOOLS => {
+            tools_popup(w, k);
+            return 0;
+        }
         WM_SYSKEYDOWN if (0x31..=0x35).contains(&k) && l & (1 << 29) != 0 && !down(VK_CONTROL) => {
             if l & (1 << 30) == 0 {
                 STATE.with(|s| {
@@ -1935,8 +2018,9 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
             let dpi = client_scale(w);
             if Hit::Drag.area(0).has(units(p.x, dpi), units(p.y, dpi))
                 && STATE.with(|s| {
-                    s.try_borrow()
-                        .is_ok_and(|a| !a.preview && !a.privacy && !a.draft && a.fly.is_none())
+                    s.try_borrow().is_ok_and(|a| {
+                        !a.extras.lock && !a.preview && !a.privacy && !a.draft && a.fly.is_none()
+                    })
                 })
             {
                 return HTCAPTION as isize;
@@ -2014,7 +2098,29 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
             PostMessageW(w, RECONNECT, 0, 0);
             return 1;
         }
+        WM_MOVING if l != 0 && STATE.with(|s| s.try_borrow().is_ok_and(|a| a.extras.snap)) => {
+            let r = &mut *(l as *mut RECT);
+            let (area, _) = work_area(POINT {
+                x: (r.left + r.right) / 2,
+                y: (r.top + r.bottom) / 2,
+            });
+            let threshold = px(8, client_scale(w));
+            let near = |a: i32, b: i32| {
+                if a.abs() <= threshold {
+                    a
+                } else if b.abs() <= threshold {
+                    b
+                } else {
+                    0
+                }
+            };
+            let x = near(area.left - r.left, area.right - r.right);
+            let y = near(area.top - r.top, area.bottom - r.bottom);
+            OffsetRect(r, x, y);
+            return 1;
+        }
         WM_ENTERSIZEMOVE => {
+            DRAG_BLITS.set(0);
             let mut rect = zeroed();
             GetWindowRect(w, &mut rect);
             let mut dirty = false;
@@ -2033,12 +2139,13 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
                         || !a.transitions.is_empty();
                     a.end_edit(w);
                     a.scroll = false;
+                    a.flash = None;
                     a.list_motion = None;
                     a.transitions.clear();
                     a.pointer.hot = Hit::None;
                     a.hint = false;
                     a.motion = None;
-                    a.defer_thumbs = true;
+                    a.defer_thumbs = false;
                 }
             });
             if dirty {
@@ -2075,8 +2182,18 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
                 if let Ok(mut a) = s.try_borrow_mut() {
                     a.defer_thumbs = false;
                     a.schedule_info(w);
+                    let mut pt = zeroed();
+                    if GetCursorPos(&mut pt) != 0 && WindowFromPoint(pt) == w {
+                        ScreenToClient(w, &mut pt);
+                        let d = client_scale(w);
+                        let hit = a.hit_at(units(pt.x, d), units(pt.y, d));
+                        a.hover(w, hit);
+                    }
                     if origin.is_none() || origin == Some((r.left, r.top)) {
                         return;
+                    }
+                    if a.extras.monitors {
+                        a.extras.record(area, r.left, r.top);
                     }
                     a.p.x = r.left;
                     a.p.y = r.top;
@@ -2231,7 +2348,7 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
                         ))
                     }
                 }
-                if a.p.remember && !a.private_session {
+                if a.p.remember && !a.privacy && !a.private_session {
                     let queued = std::mem::take(&mut a.inbox.0);
                     let prefs = a.p.clone();
                     for clip in queued {
@@ -2251,11 +2368,15 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
             RemoveClipboardFormatListener(w);
             PostQuitMessage(0);
         }
-        EXPORT_DONE | AUTO_CHECK | WM_COMMAND | EDIT_PASS | EDIT_DONE | INFO_DONE | MEDIA_DONE
-        | AFTER_OPEN | RECONNECT | UPDATE_PROGRESS | UPDATE_DONE | STORAGE_DONE | WM_HOTKEY
-        | WIN_V | OPEN_PANEL | OPEN_SETTINGS | WM_CLIPBOARDUPDATE | WM_TIMER | WM_LBUTTONUP
-        | WM_MOUSEMOVE | WM_MOUSELEAVE | WM_LBUTTONDOWN | WM_CAPTURECHANGED | WM_CANCELMODE
-        | WM_MOUSEWHEEL | WM_KEYDOWN | WM_CHAR => {
+        EXPORT_DONE | AUTO_CHECK | WM_COMMAND | EDIT_PASS | EDIT_DONE | THUMB_DONE | INFO_DONE
+        | MEDIA_DONE | AFTER_OPEN | RECONNECT | UPDATE_PROGRESS | UPDATE_DONE | STORAGE_DONE
+        | WM_HOTKEY | WIN_V | OPEN_PANEL | OPEN_SETTINGS | WM_CLIPBOARDUPDATE | WM_TIMER
+        | WM_LBUTTONUP | WM_MOUSEMOVE | WM_MOUSELEAVE | WM_LBUTTONDOWN | WM_CAPTURECHANGED
+        | WM_CANCELMODE | WM_MOUSEWHEEL | WM_KEYDOWN | WM_CHAR => {
+            if m == THUMB_DONE && IsWindowVisible(w) != 0 && STATE.with(|s| s.try_borrow().is_ok())
+            {
+                UpdateWindow(w);
+            }
             let open = if matches!(m, WIN_V | WM_HOTKEY | OPEN_PANEL | OPEN_SETTINGS)
                 && IsWindowVisible(w) == 0
             {
@@ -2285,6 +2406,7 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
                     WM_COMMAND
                         | EDIT_PASS
                         | EDIT_DONE
+                        | THUMB_DONE
                         | INFO_DONE
                         | EXPORT_DONE
                         | MEDIA_DONE
@@ -2467,6 +2589,7 @@ pub unsafe fn run() {
         let mut a = s.borrow_mut();
         a.portable = !installed();
         a.auto = auto_enabled();
+        a.extras = Extras::load();
         a.h = h;
         a.p = prefs;
         a.excluded.refresh();

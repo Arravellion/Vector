@@ -68,6 +68,11 @@ impl Flyout {
                     ("#color", t("Colors", "Warna")),
                     ("#code", t("Code", "Kode")),
                     ("#email", "Email"),
+                ]),
+            ));
+            groups.push((
+                t("Properties", "Properti"),
+                entries(&[
                     ("#temporary", t("Temporary", "Sementara")),
                     ("#sensitive", t("Sensitive", "Sensitif")),
                     ("#pin", t("Favorites", "Favorit")),
@@ -81,6 +86,7 @@ impl Flyout {
                     ("#today", t("Today", "Hari ini")),
                     ("#yesterday", t("Yesterday", "Kemarin")),
                     ("#week", t("This week", "Minggu ini")),
+                    ("!date", t("Choose date…", "Pilih tanggal…")),
                 ]),
             ));
             let mut pins: Vec<(String, String)> = entries(&[
@@ -127,6 +133,9 @@ impl Flyout {
             let query = String::from_utf16_lossy(&a.query);
             for (_, entries) in &mut groups {
                 for (tag, name) in entries {
+                    if tag == "!date" {
+                        continue;
+                    }
                     let filtered = if !tag.is_empty() && query.split_whitespace().any(|q| q == tag)
                     {
                         query.to_string()
@@ -188,7 +197,7 @@ impl Flyout {
                 return Some(Pick::Item(1 + ((y - 197) / 28) as usize));
             }
             if y >= 315 {
-                let i = 1 + ((y - 315) / 25) as usize;
+                let i = 1 + ((y - 315) / 20) as usize;
                 return (i < self.groups.len()).then_some(Pick::Group(i));
             }
             return None;
@@ -213,7 +222,7 @@ impl Flyout {
     }
     fn paint(&self, g: &Canvas, a: &App) {
         if self.compact() {
-            let height = 177 + 25 * (self.groups.len() as i32 - 1);
+            let height = 177 + 20 * (self.groups.len() as i32 - 1);
             g.rounded(Area(186, 139, 214, height + 4), 8, 0x53585e);
             g.rounded(Area(187, 140, 212, height + 2), 7, 0x22262b);
             let q = String::from_utf16_lossy(&a.query);
@@ -271,8 +280,8 @@ impl Flyout {
             for (i, (name, _)) in self.groups.iter().enumerate().skip(1) {
                 row(
                     Pick::Group(i),
-                    315 + 25 * (i as i32 - 1),
-                    25,
+                    315 + 20 * (i as i32 - 1),
+                    20,
                     name,
                     "",
                     false,
@@ -353,7 +362,13 @@ impl Flyout {
                     "#code" => "",
                     "#link" => "",
                     "#color" => "",
-                    "#today" | "#yesterday" | "#week" => "",
+                    "#temporary" => "",
+                    "#sensitive" => "",
+                    "#pin" => "",
+                    "#duplicate" => "",
+                    "#large" => "",
+                    "#email" => "",
+                    "!date" | "#today" | "#yesterday" | "#week" => "",
                     _ => "",
                 };
                 g.center(Area(166, y, 26, 33), 14, SUB, icon);
@@ -362,6 +377,20 @@ impl Flyout {
                 g.center(Area(166, y, 26, 33), 14, ACCENT, "✓")
             }
             let ask = self.confirm == Some(i);
+            if self.kind == PanelMenu::Filter {
+                if let Some((title, count)) = name.rsplit_once("   ") {
+                    g.text(
+                        193,
+                        y + 6,
+                        148,
+                        15,
+                        if active { ACCENT } else { WHITE },
+                        title,
+                    );
+                    g.center(Area(344, y, 42, 33), 13, SUB, count);
+                    continue;
+                }
+            }
             g.text(
                 193,
                 y + 6,
@@ -518,6 +547,9 @@ impl App {
                                 self.option = None;
                             }
                         }
+                    }
+                    PanelMenu::Filter if tag == "!date" => {
+                        self.prompt(w, 101);
                     }
                     PanelMenu::Filter => {
                         let old = String::from_utf16_lossy(&self.query);

@@ -382,6 +382,7 @@ impl App {
             .find(|t| t.key.ptr_eq(&Arc::downgrade(&c.data)))
     }
     unsafe fn schedule_info(&mut self, w: HWND) {
+        self.plan_mini(w);
         if self.list_motion.is_some()
             || MOVING.get().is_some()
             || self.info_job.is_some()

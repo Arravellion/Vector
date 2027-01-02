@@ -1,4 +1,21 @@
-param([ValidateRange(5,600)][int]$Seconds = 30)
+param(
+    [ValidateRange(5,600)][int]$Seconds = 30,
+    [ValidateSet('Idle','Hover','Drag','All')][string]$Mode = 'Idle',
+    [switch]$CopyReport
+)
+if ($Mode -eq 'All' -or $CopyReport) {
+    $modes = if ($Mode -eq 'All') { 'Idle','Hover','Drag' } else { $Mode }
+    $results = foreach ($stage in $modes) {
+        if ($Mode -eq 'All') {
+            Write-Host "Siapkan $stage dalam 5 detik. Pengukuran berlangsung $Seconds detik."
+            Start-Sleep -Seconds 5
+        }
+        & $PSCommandPath -Mode $stage -Seconds $Seconds
+    }
+    if ($CopyReport) { $results | ConvertTo-Json | Set-Clipboard }
+    $results
+    return
+}
 $ErrorActionPreference = 'Stop'
 $process = Get-Process -Name Vector,vector-clip -ErrorAction SilentlyContinue | Select-Object -First 1
 if (!$process) { throw 'Buka Vector.exe terlebih dahulu.' }
@@ -25,7 +42,10 @@ $privateSet = Get-CimInstance -ClassName Win32_PerfRawData_PerfProc_Process -Fil
 
 $memory = $samples | Measure-Object -Average -Maximum
 [pscustomobject]@{
+    Mode = $Mode
     PID = $process.Id
+    StartWorkingSetMiB = [math]::Round($samples[0], 2)
+    EndWorkingSetMiB = [math]::Round($samples[-1], 2)
     Seconds = [math]::Round($elapsed, 1)
     AvgWorkingSetMiB = [math]::Round($memory.Average, 2)
     PeakSampleMiB = [math]::Round($memory.Maximum, 2)

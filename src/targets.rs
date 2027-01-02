@@ -213,7 +213,7 @@ mod target_tests {
             ..Default::default()
         };
         assert_eq!(v.hit(120, 150), None);
-        assert_eq!(v.hit(120, 290), Setting(4));
+        assert_eq!(v.hit(120, 136 + 4 * menu_height(4) + 12), Setting(4));
         assert_eq!(v.hit(89, 77), None);
     }
     #[test]

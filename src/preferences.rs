@@ -128,6 +128,23 @@ fn sensitive(s: &str) -> bool {
         "bearer ",
         "api_key",
         "password=",
+        "password:",
+        "passwd=",
+        "authorization:",
+        "api-key:",
+        "api_key=",
+        "client_secret",
+        "access_token",
+        "refresh_token",
+        "otp:",
+        "otp ",
+        "one-time code",
+        "verification code",
+        "kode verifikasi",
+        "xoxp-",
+        "gho_",
+        "ghs_",
+        "glpat-",
         "token=",
         "akia",
         "xoxb-",
@@ -217,11 +234,11 @@ mod pref_tests {
 
 fn menu_items(page: usize) -> &'static [usize] {
     match page {
-        0 => &[5, 0, 47, 1, 2, 3, 4, 37, 31],
+        0 => &[5, 0, 47, 1, 2, 3, 4, 37, 31, 51],
         1 => &[43, 6, 7, 8, 9, 38, 40, 41, 30],
         2 => &[12, 13, 14, 15, 36, 16, 17, 10, 11],
-        3 => &[18, 19, 20, 21, 22, 23, 44, 45, 39, 34],
-        _ => &[24, 25, 33, 35, 46, 48, 42, 28, 29],
+        3 => &[18, 19, 20, 21, 22, 23, 44, 45, 39, 49, 34],
+        _ => &[24, 25, 33, 35, 46, 48, 50, 42, 28, 29],
     }
 }
 fn menu_height(page: usize) -> i32 {

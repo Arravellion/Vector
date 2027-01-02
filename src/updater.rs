@@ -275,7 +275,20 @@ unsafe fn apply_pending(background: bool) -> Option<()> {
     if !auto_enabled() {
         return None;
     }
+    if auxiliary("defer.update")
+        .and_then(|p| fs::metadata(p).ok()?.modified().ok()?.elapsed().ok())
+        .is_some_and(|d| d.as_secs() < 86400)
+    {
+        return None;
+    }
     let marker = auxiliary("upgrade.ready")?;
+    let settings = auxiliary("settings.dat")?;
+    if settings.exists() {
+        if fs::metadata(&settings).ok()?.len() > 4096 {
+            return None;
+        }
+        Prefs::parse(&fs::read(settings).ok()?)?;
+    }
     if fs::metadata(&marker).ok()?.len() > 4096 {
         return None;
     }
@@ -331,17 +344,18 @@ impl App {
             if !auto {
                 return;
             }
+            let interval = 86400u64 * self.extras.days();
             let elapsed = auxiliary("updates.last")
                 .and_then(|p| fs::metadata(p).ok()?.modified().ok()?.elapsed().ok())
-                .map_or(86400, |d| d.as_secs());
-            let remaining = 86400u64.saturating_sub(elapsed);
+                .map_or(interval, |d| d.as_secs());
+            let remaining = interval.saturating_sub(elapsed);
             SetTimer(
                 w,
                 10,
                 if remaining > 0 {
                     (remaining * 1000) as u32
                 } else {
-                    86400000
+                    (interval * 1000) as u32
                 },
                 None,
             );

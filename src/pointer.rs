@@ -48,14 +48,22 @@ impl App {
                 right: px(WIDTH, dpi),
                 bottom: px(HEIGHT, dpi),
             };
-            InvalidateRect(w, &r, 0);
+            if !matches!(
+                (self.pointer.hot, h),
+                (Hit::Paste(_), Hit::Paste(_))
+                    | (Hit::Delete(_), Hit::Delete(_))
+                    | (Hit::More(_), Hit::More(_))
+            ) && !self.diag
+            {
+                InvalidateRect(w, &r, 0);
+            }
             self.redraw_hit(w, self.pointer.hot);
             let old = self.pointer.hot;
             if old.clickable() {
-                self.transition(w, Effect::Hover(old), 1., 0., 105.);
+                self.transition(w, Effect::Hover(old), 1., 0., 100.);
             }
             if h.clickable() {
-                self.transition(w, Effect::Hover(h), 0., 1., 96.);
+                self.transition(w, Effect::Hover(h), 0., 1., 100.);
             }
             if self.hint {
                 InvalidateRect(w, nil(), 0);
@@ -63,6 +71,7 @@ impl App {
             self.hint = false;
             KillTimer(w, 7);
             if !self.diag
+                && !self.settings_open
                 && h.clickable()
                 && !matches!(h, Hit::Paste(_) | Hit::Search | Hit::Diagnostic(_))
             {
@@ -107,7 +116,8 @@ impl App {
                     && down(VK_LBUTTON)
                     && ((x - sx).abs() >= 6 || (y - sy).abs() >= 6)
                 {
-                    if self.only
+                    if (self.only
+                        || !self.manual.paused && self.manual.items.iter().any(|k| k.ptr_eq(key)))
                         && !self.private_session
                         && x >= 0
                         && x < WIDTH
@@ -219,7 +229,23 @@ impl App {
             if GetCapture() == w {
                 ReleaseCapture();
             }
-            if self.only && !self.private_session && self.job.is_none() {
+            if !self.only && !self.manual.paused && !self.private_session {
+                if let Some(i) = h.row().and_then(|j| self.list().get(self.top + j).copied()) {
+                    if let (Some(src), Some(dst)) = (
+                        self.manual.items.iter().position(|k| k.ptr_eq(&key)),
+                        self.manual
+                            .items
+                            .iter()
+                            .position(|k| k.as_ptr() == Arc::as_ptr(&self.h.0[i].data)),
+                    ) {
+                        if let Some(item) = self.manual.items.remove(src) {
+                            self.manual.items.insert(dst, item);
+                            self.queue_focus();
+                            InvalidateRect(w, nil(), 0);
+                        }
+                    }
+                }
+            } else if self.only && !self.private_session && self.job.is_none() {
                 if let Some(dest) = h.row().and_then(|j| self.list().get(self.top + j).copied()) {
                     if let Some(src) = self
                         .h
@@ -453,7 +479,7 @@ impl App {
                 bottom: px(FOOT, d),
             };
             InvalidateRect(w, &r, 0);
-            if m.start.elapsed().as_millis() >= 170 {
+            if m.start.elapsed().as_millis() >= 160 {
                 self.list_motion = None;
                 let mut pt = zeroed();
                 if GetCursorPos(&mut pt) != 0 && WindowFromPoint(pt) == w {
@@ -466,7 +492,13 @@ impl App {
                 self.schedule_info(w);
             }
         }
-        if self.transitions.is_empty() && self.list_motion.is_none() {
+        if let Some((_, since)) = &self.flash {
+            if since.elapsed().as_millis() >= 250 {
+                self.flash = None;
+            }
+            self.redraw_hit(w, Hit::Paste(0));
+        }
+        if self.transitions.is_empty() && self.list_motion.is_none() && self.flash.is_none() {
             KillTimer(w, 6);
         }
     }

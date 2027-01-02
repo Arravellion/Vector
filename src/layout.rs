@@ -1,10 +1,10 @@
-const BG: u32 = 0x141619;
+const BG: u32 = 0x131518;
 const INK: u32 = 0x0b0c0e;
 const WHITE: u32 = 0xf2f4f6;
-const SUB: u32 = 0x9ca5af;
+const SUB: u32 = 0xa1a9b4;
 const ACCENT: u32 = 0xff7733;
-const EDGE: u32 = 0x30353b;
-const ACTIVE: u32 = 0x1c1f23;
+const EDGE: u32 = 0x30343a;
+const ACTIVE: u32 = 0x1b1e22;
 fn rows(a: &App, i: usize) -> (&'static str, &'static str, String) {
     let tr = |en, id| a.p.tr(en, id);
     let v = &a.p.v;
@@ -262,6 +262,17 @@ fn rows(a: &App, i: usize) -> (&'static str, &'static str, String) {
                 .map(|n| elapsed_label(now().saturating_sub(n)))
                 .unwrap_or_else(|| "—".into()),
         ),
+        49 => (
+            tr("Panel behavior", "Perilaku panel"),
+            tr("Lock, snap, monitors", "Kunci, tepi, monitor"),
+            "›".into(),
+        ),
+        50 => (
+            tr("Update options", "Opsi pembaruan"),
+            tr("Schedule and reminders", "Jadwal dan pengingat"),
+            format!("{} d", a.extras.days()),
+        ),
+        51 => (tr("Clipboard tools", "Alat clipboard"), "F8", "F8".into()),
         48 => (
             tr("Skip this version", "Lewati versi ini"),
             tr(
@@ -448,6 +459,10 @@ fn panel(g: &Canvas, a: &App) {
             18,
             WHITE,
             match a.name_mode {
+                101 => tr("Date  /  YYYY-MM-DD", "Tanggal  /  YYYY-MM-DD"),
+                102 => tr("Exclude app  /  name.exe", "Abaikan aplikasi  /  nama.exe"),
+                103 => tr("Rename collection", "Ganti nama koleksi"),
+
                 75 => tr("Custom separator", "Pemisah kustom"),
                 76 => tr("Favorite label", "Label favorit"),
                 _ => tr("Collection name", "Nama koleksi"),
@@ -460,7 +475,11 @@ fn panel(g: &Canvas, a: &App) {
             380,
             14,
             SUB,
-            tr("Up to 24 characters", "Maksimal 24 karakter"),
+            if a.name_mode >= 100 {
+                "Enter   /   Esc"
+            } else {
+                tr("Up to 24 characters", "Maksimal 24 karakter")
+            },
         );
         g.text(
             18,
@@ -485,6 +504,7 @@ fn panel(g: &Canvas, a: &App) {
             tr("Edit before paste", "Edit sebelum tempel"),
         );
         g.rounded(Area(15, 66, 386, 336), 6, ACTIVE);
+        g.text(18, 448, 382, 13, SUB, &a.draft_stats);
         g.center(
             Area(0, 413, 416, 32),
             15,
@@ -590,6 +610,9 @@ fn panel(g: &Canvas, a: &App) {
                 if a.paused { ACCENT } else { WHITE },
             );
             button(Hit::Settings, 17, "", WHITE);
+            if a.ready || a.newer {
+                g.rounded(Area(346, 11, 6, 6), 3, ACCENT);
+            }
         }
         button(Hit::Close, 17, "", SUB);
     }
@@ -639,7 +662,9 @@ fn panel(g: &Canvas, a: &App) {
         let height = menu_height(a.page);
         for (j, &i) in menu_items(a.page).iter().enumerate() {
             let y = 136 + height * j as i32;
-            if !g.visible(y, height) {
+            if !g.visible(y, height)
+                || unsafe { RectVisible(g.0, &g.physical(0, y, WIDTH, height)) == 0 }
+            {
                 continue;
             }
             let mid = y + (height - 60) / 2;
@@ -671,7 +696,7 @@ fn panel(g: &Canvas, a: &App) {
                         if a.pointer.pressed == hot && hot.clickable() {
                             0x404444
                         } else {
-                            shade_between(ACTIVE, 0x282d33, hover_t)
+                            shade_between(ACTIVE, 0x272c32, hover_t)
                         }
                     } else {
                         0x202225
@@ -717,7 +742,7 @@ fn panel(g: &Canvas, a: &App) {
                     if a.pointer.pressed == hot && hot.clickable() {
                         0x404444
                     } else {
-                        shade_between(ACTIVE, 0x282d33, hover_t)
+                        shade_between(ACTIVE, 0x272c32, hover_t)
                     }
                 } else if on {
                     ACTIVE
@@ -920,7 +945,9 @@ fn panel(g: &Canvas, a: &App) {
                 .find(|t| !t.starts_with(['#', '+', '@', '~']) && !t.starts_with("on:"));
             for (row, &i) in list.iter().skip(a.top).take(ROWS).enumerate() {
                 let y = 136 + row as i32 * ROW_H;
-                if !g.visible(y, ROW_H) {
+                if !g.visible(y, ROW_H)
+                    || unsafe { RectVisible(g.0, &g.physical(0, y, WIDTH, ROW_H)) == 0 }
+                {
                     continue;
                 }
 
@@ -933,14 +960,27 @@ fn panel(g: &Canvas, a: &App) {
                     .max(a.heat(Hit::Delete(row)))
                     .max(a.heat(Hit::Pin(row)))
                     .max(a.heat(Hit::More(row)));
-                let shade = if hover && a.pointer.pressed == hot {
+                let mut shade = if hover && a.pointer.pressed == hot {
                     0x373d44
                 } else {
-                    shade_between(if on { 0x252a30 } else { ACTIVE }, 0x282d33, heat)
+                    shade_between(if on { 0x252a30 } else { ACTIVE }, 0x272c32, heat)
                 };
+                if row == 0
+                    && a.flash
+                        .as_ref()
+                        .is_some_and(|(k, _)| k.as_ptr() == Arc::as_ptr(&c.data))
+                {
+                    if let Some((_, t)) = &a.flash {
+                        shade = shade_between(
+                            shade,
+                            ACCENT,
+                            0.14 * (1. - ease(t.elapsed().as_secs_f32() / 0.25)),
+                        );
+                    }
+                }
                 g.rounded(Area(14, y + 2, 388, ROW_H - 4), 6, shade);
                 if selected {
-                    g.rounded(Area(14, y + 1, 388, ROW_H - 3), 6, 0x35271f);
+                    g.rounded(Area(14, y + 1, 388, ROW_H - 3), 6, 0x33251d);
                     g.rect(14, y + 5, 3, 48, ACCENT);
                 }
                 if on {
@@ -957,7 +997,7 @@ fn panel(g: &Canvas, a: &App) {
                     .and_then(|v| v.thumb.as_ref())
                     .filter(|_| a.p.v[22] == 0)
                 {
-                    g.thumb(thumb, y);
+                    g.thumb(thumb, y, false);
                     81
                 } else if c.format == FILES && c.video() && details.is_none() && a.p.v[22] == 0 {
                     g.rounded(Area(22, y + 11, 46, 38), 4, EDGE);
@@ -967,7 +1007,7 @@ fn panel(g: &Canvas, a: &App) {
                     81
                 } else if c.format == 8 && a.p.v[22] == 0 {
                     if !a.defer_thumbs {
-                        g.thumb(c, y);
+                        g.thumb(c, y, true);
                     } else {
                         g.rounded(Area(22, y + 11, 46, 38), 4, EDGE);
                     }
@@ -991,6 +1031,7 @@ fn panel(g: &Canvas, a: &App) {
                     g.rounded(Area(26, y + 11, 38, 38), 5, INK);
                     if hide
                         || a.p.hide_app
+                        || a.extras.no_icons
                         || a.defer_thumbs
                         || c.source.is_none()
                         || !g.source_icon(c, y)
@@ -999,6 +1040,17 @@ fn panel(g: &Canvas, a: &App) {
                     }
                     81
                 };
+                if !hide && !a.manual.items.is_empty() {
+                    if let Some(j) = a
+                        .manual
+                        .items
+                        .iter()
+                        .position(|k| k.as_ptr() == Arc::as_ptr(&c.data))
+                    {
+                        g.rounded(Area(52, y + 35, 22, 19), 4, ACCENT);
+                        g.center(Area(52, y + 35, 22, 19), 12, INK, &(j + 1).to_string());
+                    }
+                }
                 let kind = if hide {
                     tr("SENSITIVE", "SENSITIF")
                 } else if c.format == 8 {
@@ -1187,7 +1239,7 @@ fn panel(g: &Canvas, a: &App) {
         for (x, dx, key, label) in [
             (18, 54, "Enter", tr("Paste", "Tempel")),
             (142, 58, "Space", tr("Preview", "Pratinjau")),
-            (302, 40, "Esc", tr("Close", "Tutup")),
+            (293, 34, "F2", tr("Settings", "Setelan")),
         ] {
             g.control(Area(x, FOOT + 9, dx, 24), INK, None);
             g.center(Area(x, FOOT + 9, dx, 24), 12, WHITE, key);
@@ -1226,7 +1278,11 @@ fn panel(g: &Canvas, a: &App) {
         if !a.manual.items.is_empty() && !a.settings_open && a.status.is_empty() && !a.privacy {
             selected = format!(
                 "{} {}/{}    Enter  ·  Win+V    Esc",
-                tr("Queue", "Antrean"),
+                if a.manual.paused {
+                    tr("Paused", "Dijeda")
+                } else {
+                    tr("Queue", "Antrean")
+                },
                 a.manual.total - a.manual.items.len() + 1,
                 a.manual.total
             );

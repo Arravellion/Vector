@@ -139,7 +139,14 @@ impl App {
             ),
             DT_RIGHT,
         );
-        for (j, (label, val)) in self.metrics().iter().enumerate() {
+        let live;
+        let data = if let Some(rows) = &self.diag_data {
+            rows
+        } else {
+            live = self.metrics();
+            &live
+        };
+        for (j, (label, val)) in data.iter().enumerate() {
             let y = if j < 4 {
                 81 + j as i32 * 23
             } else {
@@ -198,6 +205,13 @@ impl App {
                 }
                 s.push_str("\r\n");
                 s.push_str(shortcut::diagnostic(false));
+                s.push_str(&format!(
+                    "\r\nPanel DPI: {} / {} Hz\r\nLast paint: {} us / drag blits: {}",
+                    client_scale(w),
+                    self.hz,
+                    FRAME_US.get(),
+                    DRAG_BLITS.get()
+                ));
                 s.push_str(&format!("\r\nPreview KiB: {}\r\nMotion: {}\r\nUpdate error: {}\r\nLast successful check (Unix): {}",self.cache_kib(),self.animate && self.p.v[23]!=1,self.update_error,self.last_checked.unwrap_or_default()));
                 self.status = if Clip::new(
                     13,

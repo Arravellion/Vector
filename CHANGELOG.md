@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.7.0
+
+- Prepare visible image thumbnails off the UI thread. Clip hover repaints, reuse source icons while open and keep Windows in charge of dragging.
+- Open F8 for position lock, edge snapping, per-monitor placement, saved filters, manual queue controls and collection management.
+- Use Ctrl+Shift+P for Paste special. Open F7 then F8 for text and JSON tools. Expand year, month, day, datetime and UUID templates.
+- Restore up to three recent deletion groups within a 4 MiB budget. Exclude sensitive clips from undo and batch paste.
+- Choose the update interval and defer startup installation. Copy paint timing from Diagnostics and compare idle, hover and drag with Measure-Vector.ps1.
+
 ## 1.6.0
 
 - Keep control fades in Light mode. Reuse the drag surface, bound the thumbnail cache to five rows and keep the panel inside the monitor work area.

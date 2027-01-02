@@ -2,7 +2,7 @@
 #[derive(Default)]
 struct Selection {
     keys: Vec<Weak<Payload>>,
-    undo: Vec<(usize, Clip)>,
+    undo: Vec<Vec<(usize, Clip)>>,
 }
 impl Selection {
     fn selected(&self, c: &Clip) -> bool {
@@ -19,19 +19,42 @@ impl Selection {
         }
     }
     fn remove(&mut self, h: &mut History, one: Option<usize>) {
-        self.undo.clear();
+        let mut group = Vec::new();
         for i in (0..h.0.len()).rev() {
             let c = &h.0[i];
             if !c.pin && one.map_or_else(|| self.selected(c), |j| j == i) {
-                self.undo.push((i, h.0.remove(i)));
+                let removed = h.0.remove(i);
+                if !removed.private {
+                    group.push((i, removed));
+                }
             }
         }
         self.keys.clear();
+        if !group.is_empty() {
+            self.undo.push(group);
+            while self.undo.len() > 3
+                || self
+                    .undo
+                    .iter()
+                    .flatten()
+                    .map(|(_, c)| c.data.len())
+                    .sum::<usize>()
+                    > 4 * MB
+            {
+                self.undo.remove(0);
+            }
+        }
     }
     fn restore(&mut self, h: &mut History, p: &Prefs) -> bool {
         let mut changed = false;
         let mut used = h.0.iter().map(|c| c.data.len()).sum::<usize>();
-        for (i, c) in self.undo.drain(..).rev() {
+        let Some(group) = self.undo.pop() else {
+            return false;
+        };
+        for (i, c) in group.into_iter().rev() {
+            if remaining(&c, TIMEOUT[p.v[15]] * 60, p.expire_private, now()) == Some(0) {
+                continue;
+            }
             if h.0.len() >= p.count()
                 || used + c.data.len() > p.limit()
                 || c.data.len() > p.single()
@@ -166,4 +189,25 @@ fn undo_clear_preserves_payload_identity() {
     for (a, b) in h.0.iter().zip(&snapshot.0) {
         assert!(Arc::ptr_eq(&a.data, &b.data));
     }
+}
+
+#[test]
+fn undo_is_bounded_and_skips_private_and_expired() {
+    let mut h = History::default();
+    let mut s = Selection::default();
+    for b in b"abcdef" {
+        h.add(Clip::new(13, vec![*b, 0, 0, 0]).unwrap());
+    }
+    h.0[0].private = true;
+    s.remove(&mut h, Some(0));
+    assert!(s.undo.is_empty());
+    for _ in 0..4 {
+        s.remove(&mut h, Some(0));
+    }
+    assert_eq!(s.undo.len(), 3);
+    s.undo.last_mut().unwrap()[0].1.until = Some(1);
+    assert!(!s.restore(&mut h, &Prefs::default()));
+    assert!(s.restore(&mut h, &Prefs::default()));
+    assert!(s.restore(&mut h, &Prefs::default()));
+    assert!(!s.restore(&mut h, &Prefs::default()));
 }
