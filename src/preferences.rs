@@ -22,6 +22,10 @@ struct Prefs {
     indonesian: bool,
     fuzzy: bool,
     pin_lock: bool,
+    clear_lock: bool,
+    expire_private: bool,
+    hide_age: bool,
+    hide_app: bool,
     remember: bool,
 }
 impl Prefs {
@@ -35,7 +39,12 @@ impl Prefs {
             self.indonesian as u8,
             0,
             self.remember as u8,
-            self.fuzzy as u8 | ((self.pin_lock as u8) << 1),
+            self.fuzzy as u8
+                | ((self.pin_lock as u8) << 1)
+                | ((self.clear_lock as u8) << 2)
+                | ((self.expire_private as u8) << 3)
+                | ((self.hide_age as u8) << 4)
+                | ((self.hide_app as u8) << 5),
         ]);
         out
     }
@@ -49,11 +58,15 @@ impl Prefs {
                 p.remember = b.get(39) == Some(&1);
                 p.indonesian = b[37] == 1;
                 if let Some(&flags) = b.get(40) {
-                    if flags > 3 {
+                    if flags > 63 {
                         return None;
                     }
                     p.fuzzy = flags & 1 == 1;
                     p.pin_lock = flags & 2 != 0;
+                    p.clear_lock = flags & 4 != 0;
+                    p.expire_private = flags & 8 != 0;
+                    p.hide_age = flags & 16 != 0;
+                    p.hide_app = flags & 32 != 0;
                 }
             }
             _ => return None,
@@ -205,10 +218,10 @@ mod pref_tests {
 fn menu_items(page: usize) -> &'static [usize] {
     match page {
         0 => &[5, 0, 1, 2, 3, 4, 37, 31],
-        1 => &[6, 7, 8, 9, 10, 11, 38, 30],
+        1 => &[6, 7, 8, 9, 10, 11, 38, 40, 41, 43, 30],
         2 => &[12, 13, 14, 15, 36, 16, 17],
-        3 => &[18, 19, 20, 21, 22, 23, 39, 34],
-        _ => &[24, 25, 26, 27, 33, 35, 28, 29],
+        3 => &[18, 19, 20, 21, 22, 23, 44, 45, 39, 34],
+        _ => &[24, 25, 26, 27, 42, 33, 35, 28, 29],
     }
 }
 fn menu_height(page: usize) -> i32 {
@@ -321,6 +334,10 @@ fn reduced_motion_keeps_old_preferences() {
 #[test]
 fn fixed_panel_and_feature_flags() {
     let p = Prefs {
+        hide_app: true,
+        hide_age: true,
+        clear_lock: true,
+        expire_private: true,
         pin_lock: true,
         fuzzy: true,
         remember: true,
@@ -334,4 +351,16 @@ fn fixed_panel_and_feature_flags() {
     }
     assert_eq!(FOOT, HEIGHT - 42);
     assert!(!menu_items(3).contains(&32));
+}
+
+#[test]
+fn old_profiles_leave_new_removal_options_disabled() {
+    let mut bytes = Prefs::default().bytes();
+    bytes[40] = 3;
+    let p = Prefs::parse(&bytes).unwrap();
+    assert!(
+        p.fuzzy && p.pin_lock && !p.clear_lock && !p.expire_private && !p.hide_app && !p.hide_age
+    );
+    bytes[40] = 64;
+    assert!(Prefs::parse(&bytes).is_none());
 }

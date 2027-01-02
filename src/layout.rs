@@ -1,9 +1,9 @@
 const BG: u32 = 0x141619;
 const INK: u32 = 0x0b0c0e;
-const WHITE: u32 = 0xe8edf2;
-const SUB: u32 = 0xaeb7c2;
+const WHITE: u32 = 0xf0f2f5;
+const SUB: u32 = 0xa1a9b5;
 const ACCENT: u32 = 0xff7733;
-const EDGE: u32 = 0x323539;
+const EDGE: u32 = 0x30353b;
 const ACTIVE: u32 = 0x202328;
 fn rows(a: &App, i: usize) -> (&'static str, &'static str, String) {
     let tr = |en, id| a.p.tr(en, id);
@@ -52,7 +52,7 @@ fn rows(a: &App, i: usize) -> (&'static str, &'static str, String) {
         ),
         0 => (
             tr("Global shortcut", "Shortcut global"),
-            tr("Cycle available shortcuts", "Pilih shortcut yang tersedia"),
+            tr("Choose a shortcut", "Pilih shortcut yang tersedia"),
             SHORTCUTS[v[0]].into(),
         ),
         1 => (
@@ -78,11 +78,43 @@ fn rows(a: &App, i: usize) -> (&'static str, &'static str, String) {
         5 => (
             tr("Replace Win + V", "Ganti Win + V"),
             tr("F6  Reconnect shortcut", "F6  Sambungkan ulang"),
-            if v[5] == 0 {
-                on(false)
-            } else {
-                shortcut::mode().into()
-            },
+            on(v[5] != 0),
+        ),
+        44 => (
+            tr("Show timestamps", "Tampilkan waktu"),
+            tr("Age of each clip", "Usia setiap item"),
+            on(!a.p.hide_age),
+        ),
+        45 => (
+            tr("Show source app", "Tampilkan aplikasi asal"),
+            tr("App names in history", "Nama aplikasi di riwayat"),
+            on(!a.p.hide_app),
+        ),
+        43 => (
+            tr("Private session", "Sesi privat"),
+            tr(
+                "Unpinned history clears when toggled",
+                "Riwayat tanpa pin dihapus saat beralih",
+            ),
+            on(a.private_session),
+        ),
+        40 => (
+            tr("Clear on lock", "Hapus saat terkunci"),
+            tr("Remove unpinned clips", "Hapus item tanpa pin"),
+            on(a.p.clear_lock),
+        ),
+        41 => (
+            tr("Expire sensitive text", "Hapus teks sensitif"),
+            tr(
+                "Unpinned · after 60 seconds",
+                "Tanpa pin · setelah 60 detik",
+            ),
+            on(a.p.expire_private),
+        ),
+        42 => (
+            tr("Diagnostics", "Diagnostik"),
+            tr("Sample CPU and memory", "Ukur CPU dan RAM"),
+            "F5".into(),
         ),
         30 => (
             tr("Windows clipboard", "Clipboard Windows"),
@@ -277,100 +309,18 @@ fn rows(a: &App, i: usize) -> (&'static str, &'static str, String) {
         ),
     }
 }
-// Stencil wordmark in 110 x 15 design units. The sixth polygon cuts out the O.
-fn wordmark(g: &Canvas) {
-    const GLYPHS: &[&[(i32, i32)]] = &[
-        &[(0, 0), (5, 0), (9, 9), (13, 0), (18, 0), (11, 15), (7, 15)],
-        &[
-            (19, 0),
-            (35, 0),
-            (32, 4),
-            (23, 4),
-            (23, 6),
-            (32, 6),
-            (30, 9),
-            (23, 9),
-            (23, 11),
-            (34, 11),
-            (34, 15),
-            (19, 15),
-        ],
-        &[
-            (39, 0),
-            (53, 0),
-            (50, 4),
-            (41, 4),
-            (40, 5),
-            (40, 10),
-            (41, 11),
-            (51, 11),
-            (54, 15),
-            (39, 15),
-            (35, 11),
-            (35, 4),
-        ],
-        &[
-            (54, 0),
-            (72, 0),
-            (69, 4),
-            (64, 4),
-            (64, 15),
-            (59, 15),
-            (59, 4),
-            (52, 4),
-        ],
-        &[
-            (75, 0),
-            (86, 0),
-            (89, 3),
-            (89, 12),
-            (86, 15),
-            (75, 15),
-            (72, 12),
-            (72, 3),
-        ],
-        &[
-            (77, 4),
-            (84, 4),
-            (85, 5),
-            (85, 10),
-            (84, 11),
-            (77, 11),
-            (76, 10),
-            (76, 5),
-        ],
-        &[
-            (91, 0),
-            (104, 0),
-            (108, 4),
-            (108, 8),
-            (105, 10),
-            (110, 15),
-            (103, 15),
-            (98, 9),
-            (103, 7),
-            (103, 4),
-            (96, 4),
-            (96, 15),
-            (91, 15),
-        ],
-    ];
+fn logo(g: &Canvas) {
     unsafe {
-        let r = g.physical(16, 10, 148, 32);
+        let r = g.physical(16, 11, 30, 30);
         let mut slot = g.7.borrow_mut();
         if slot.is_none() {
             // Match the four solid paths in assets/Vector.svg at the current DPI.
             *slot = Tile::render(g.0, r, INK, |dc, w, h| {
                 let mut points = [POINT { x: 0, y: 0 }; 16];
-                let mut poly = |path: &[(i32, i32)], shade, logo| {
+                let mut poly = |path: &[(i32, i32)], shade| {
                     for (p, &(x, y)) in points.iter_mut().zip(path) {
-                        if logo {
-                            p.x = (x * h + 256) / 512;
-                            p.y = (y * h + 256) / 512;
-                        } else {
-                            p.x = ((38 + x) * w + 74) / 148;
-                            p.y = ((17 + 2 * y) * h + 32) / 64;
-                        }
+                        p.x = (x * w + 256) / 512;
+                        p.y = (y * h + 256) / 512;
                     }
                     SetDCBrushColor(dc, color(shade));
                     Polygon(dc, points.as_ptr(), path.len() as i32);
@@ -386,12 +336,10 @@ fn wordmark(g: &Canvas) {
                         (201, 483),
                     ],
                     ACCENT,
-                    true,
                 );
                 poly(
                     &[(201, 483), (262, 308), (291, 256), (461, 140), (265, 483)],
                     0xff5722,
-                    true,
                 );
                 poly(
                     &[
@@ -404,16 +352,11 @@ fn wordmark(g: &Canvas) {
                         (392, 133),
                     ],
                     ACCENT,
-                    true,
                 );
                 poly(
                     &[(431, 37), (475, 37), (500, 67), (408, 144), (456, 69)],
                     WHITE,
-                    true,
                 );
-                for (i, path) in GLYPHS.iter().enumerate() {
-                    poly(path, if i == 5 { INK } else { WHITE }, false)
-                }
             });
         }
         if let Some(tile) = slot.as_ref() {
@@ -423,36 +366,31 @@ fn wordmark(g: &Canvas) {
 }
 fn layout(g: &Canvas, a: &App) {
     panel(g, a);
-    if let Some(f) = a
-        .fly
-        .as_ref()
-        .filter(|_| !a.privacy && !a.settings_open && !a.preview)
-    {
+    if let Some(f) = a.fly.as_ref().filter(|_| !a.privacy && !a.preview) {
         f.paint(g, a)
     }
 }
 fn panel(g: &Canvas, a: &App) {
     let tr = |en, id| a.p.tr(en, id);
     let hot = a.pointer.hot;
-    let hover_t = a
-        .hover_start
-        .map_or(1., |t| (t.elapsed().as_secs_f32() / 0.080).min(1.));
     let fill = |h: Hit, c: u32| g.rounded(h.area(a.page), 5, c);
     let button = |h: Hit, size: i32, text: &str, normal: u32| {
         let mut color = normal;
-        if h == hot {
+        let hover_t = a.heat(h);
+        if hover_t > 0. {
             let danger = matches!(h, Hit::Close | Hit::Delete(_) | Hit::Clear);
             let down = a.pointer.pressed == h;
+            let base = if h.area(a.page).1 < 52 { INK } else { BG };
             fill(
                 h,
                 match (danger, down) {
                     (true, true) => 0x903729,
-                    (true, false) => 0x502a28,
+                    (true, false) => shade_between(base, 0x502a28, hover_t),
                     (false, true) => 0x454842,
-                    _ => shade_between(BG, 0x34383d, hover_t),
+                    _ => shade_between(base, 0x2b3036, hover_t),
                 },
             );
-            color = if danger { 0xffb39e } else { WHITE }
+            color = shade_between(normal, if danger { 0xffb39e } else { WHITE }, hover_t)
         }
         g.center(h.area(a.page), size, color, text);
     };
@@ -576,11 +514,10 @@ fn panel(g: &Canvas, a: &App) {
     }
     if g.visible(0, 52) {
         g.rect(0, 0, WIDTH, 52, INK);
-        wordmark(g);
+        logo(g);
         if !a.settings_open {
-            g.rect(176, 17, 1, 18, EDGE);
             g.center(
-                Area(181, 9, 76, 34),
+                Area(56, 9, 76, 34),
                 12,
                 SUB,
                 &format!("{:02} / {:02}", a.h.0.len(), a.p.count()),
@@ -588,9 +525,19 @@ fn panel(g: &Canvas, a: &App) {
         }
         g.rect(0, 51, WIDTH, 1, EDGE);
         if a.settings_open {
-            g.rect(176, 18, 1, 16, EDGE);
-            g.center(Area(182, 1, 86, 50), 14, SUB, tr("Settings", "Setelan"));
-            button(Hit::Back, 14, tr("‹  Back", "‹  Kembali"), WHITE);
+            g.text(
+                58,
+                13,
+                202,
+                18,
+                WHITE,
+                if a.diag {
+                    tr("Diagnostics", "Diagnostik")
+                } else {
+                    tr("Settings", "Setelan")
+                },
+            );
+            button(Hit::Back, 14, "", WHITE);
         } else {
             button(
                 Hit::Pause,
@@ -603,6 +550,10 @@ fn panel(g: &Canvas, a: &App) {
         button(Hit::Close, 17, "", SUB);
     }
     if !g.visible(52, HEIGHT - 52) {
+        return;
+    }
+    if a.diag && a.settings_open {
+        a.draw_diag(g);
         return;
     }
     if a.settings_open {
@@ -618,7 +569,8 @@ fn panel(g: &Canvas, a: &App) {
         {
             let h = Hit::Tab(i);
             if i == a.page {
-                fill(h, ACTIVE);
+                let offset = a.level(Effect::Tabs(true), a.page as f32);
+                g.rect(16 + (79. * offset).round() as i32, 93, 68, 2, ACCENT);
                 g.center(h.area(a.page), 14, ACCENT, name)
             } else {
                 button(h, 14, name, SUB)
@@ -656,16 +608,18 @@ fn panel(g: &Canvas, a: &App) {
             let mid = y + (height - 60) / 2;
             let (title, _, val) = rows(a, i);
             let on = a.pointer.keyboard && j == a.cursor;
-            let hovered = hot == Hit::Setting(j);
+            let hover_t = a.heat(Hit::Setting(j));
+            let hovered = hover_t > 0.;
             let passive = (24..28).contains(&i);
+            fill(Hit::Setting(j), ACTIVE);
             if hovered || on {
                 fill(
                     Hit::Setting(j),
                     if hovered {
-                        if a.pointer.pressed == hot {
+                        if a.pointer.pressed == hot && hot.clickable() {
                             0x404444
                         } else {
-                            shade_between(BG, 0x303438, hover_t)
+                            shade_between(ACTIVE, 0x303438, hover_t)
                         }
                     } else {
                         0x202225
@@ -695,17 +649,23 @@ fn panel(g: &Canvas, a: &App) {
                 let enabled = value == tr("On", "Aktif");
                 let cy = y + height / 2;
                 let bg = if hovered {
-                    if a.pointer.pressed == hot {
+                    if a.pointer.pressed == hot && hot.clickable() {
                         0x404444
                     } else {
-                        shade_between(BG, 0x303438, hover_t)
+                        shade_between(ACTIVE, 0x303438, hover_t)
                     }
                 } else if on {
                     ACTIVE
                 } else {
-                    BG
+                    ACTIVE
                 };
-                g.control(Area(348, cy - 9, 38, 18), bg, Some(enabled));
+                let t = a.level(Effect::Switch(a.page, j), enabled as u8 as f32);
+                g.slider(
+                    Area(348, cy - 10, 40, 20),
+                    bg,
+                    Some(enabled),
+                    (t != enabled as u8 as f32).then_some(t),
+                );
             } else {
                 g.right(right, mid + 19, col, value);
                 if !passive {
@@ -726,19 +686,17 @@ fn panel(g: &Canvas, a: &App) {
             6,
             if focus {
                 ACCENT
-            } else if hot == Hit::Search {
-                0x80868f
             } else {
-                EDGE
+                shade_between(EDGE, 0x80868f, a.heat(Hit::Search))
             },
         );
         g.rounded(
             Area(17, 63, 382, 34),
             5,
-            if hot == Hit::Search && !focus {
-                0x32383e
-            } else {
+            if focus {
                 ACTIVE
+            } else {
+                shade_between(ACTIVE, 0x32383e, a.heat(Hit::Search))
             },
         );
         g.center(Area(20, 62, 26, 36), 17, SUB, "");
@@ -771,41 +729,46 @@ fn panel(g: &Canvas, a: &App) {
                 SUB
             },
         );
+        let filtering = a.fly.as_ref().is_some_and(|f| f.kind == PanelMenu::Filter);
+        if filtering {
+            g.rect(182, 132, 86, 2, ACCENT)
+        }
         for (h, t, on) in [
             (Hit::History, tr("History", "Riwayat"), !a.only),
             (Hit::Pinned, tr("Favorites", "Favorit"), a.only),
         ] {
             button(h, 14, t, if on { WHITE } else { SUB });
-            if on {
-                let Area(x, _, w, _) = h.area(0);
-                g.rect(x, 132, w, 2, ACCENT)
+            if on && !filtering {
+                let t = a.level(Effect::Tabs(false), a.only as u8 as f32);
+                g.rect(16 + (84. * t).round() as i32, 132, 76, 2, ACCENT)
             }
         }
         if a.viewport().clear {
             button(
                 Hit::Clear,
-                13,
-                if !a.selection.keys.is_empty() {
-                    tr("Delete selected", "Hapus pilihan")
-                } else if a.confirm {
-                    tr("Confirm clear?", "Yakin hapus?")
-                } else {
-                    tr("Clear history", "Hapus riwayat")
-                },
-                if a.confirm { 0xffaa88 } else { SUB },
-            )
+                17,
+                if a.confirm { "✓" } else { "" },
+                if a.confirm { ACCENT } else { SUB },
+            );
+            if a.confirm {
+                g.text(272, 108, 83, 13, ACCENT, tr("Confirm?", "Yakin?"));
+            }
         }
         if g.visible(136, FOOT - 136) {
             let list = a.list();
             if list.is_empty() {
                 let (title, detail) = if !a.query.is_empty() {
                     (
-                        tr("No matches", "Tidak ada hasil"),
+                        if matches!(a.query.first(), Some(35 | 43 | 64)) {
+                            tr("No clips match this filter", "Filter tanpa hasil")
+                        } else {
+                            tr("No matching clips", "Tidak ada hasil")
+                        },
                         tr("Ctrl + L to clear search", "Ctrl + L untuk reset pencarian"),
                     )
                 } else if a.only {
                     (
-                        tr("No pinned items", "Belum ada item yang di-pin"),
+                        tr("No favorites yet", "Belum ada favorit"),
                         tr(
                             "Select a clip and press Ctrl + P",
                             "Pilih item lalu tekan Ctrl + P",
@@ -818,18 +781,20 @@ fn panel(g: &Canvas, a: &App) {
                     )
                 } else {
                     (
-                        tr("No clips yet", "Riwayat kosong"),
+                        tr("Clipboard is empty", "Riwayat kosong"),
                         tr(
-                            "Copy text or an image with Ctrl + C",
-                            "Copy teks atau gambar dengan Ctrl + C",
+                            "Press Ctrl + C to copy an item",
+                            "Tekan Ctrl + C untuk menyalin",
                         ),
                     )
                 };
-                g.rounded(Area(190, 218, 29, 32), 4, EDGE);
-                g.rounded(Area(197, 225, 29, 32), 4, SUB);
-                g.rounded(Area(199, 227, 25, 28), 3, BG);
-                g.rect(204, 235, 15, 2, ACCENT);
-                g.rect(204, 241, 10, 2, ACCENT);
+                g.rounded(Area(185, 203, 46, 53), 7, SUB);
+                g.rounded(Area(187, 205, 42, 49), 6, BG);
+                g.rounded(Area(196, 198, 24, 12), 4, ACCENT);
+                g.rounded(Area(198, 200, 20, 8), 3, BG);
+                for i in 0..3 {
+                    g.rect(195, 219 + i * 11, if i == 2 { 15 } else { 26 }, 2, SUB);
+                }
                 g.center(Area(16, 271, 384, 30), 21, WHITE, title);
                 g.center(Area(16, 306, 384, 24), 15, SUB, detail)
             }
@@ -843,21 +808,21 @@ fn panel(g: &Canvas, a: &App) {
                 if !g.visible(y, ROW_H) {
                     continue;
                 }
-                g.rect(16, y + ROW_H - 1, 384, 1, EDGE);
+
                 let c = &a.h.0[i];
                 let selected = a.selection.selected(c);
                 let on = a.pos == a.top + row;
                 let hover = hot.row() == Some(row);
-                if hover || on {
-                    let shade = if hover && hot == Hit::Paste(row) && a.pointer.pressed == hot {
-                        0x404344
-                    } else if hover {
-                        shade_between(if on { 0x30241f } else { BG }, 0x2b3038, hover_t)
-                    } else {
-                        0x30241f
-                    };
-                    g.rounded(Area(14, y + 1, 388, ROW_H - 3), 6, shade);
-                }
+                let heat = a
+                    .heat(Hit::Paste(row))
+                    .max(a.heat(Hit::Delete(row)))
+                    .max(a.heat(Hit::Pin(row)));
+                let shade = if hover && a.pointer.pressed == hot {
+                    0x373d44
+                } else {
+                    shade_between(if on { 0x252a30 } else { ACTIVE }, 0x30363c, heat)
+                };
+                g.rounded(Area(14, y + 2, 388, ROW_H - 4), 6, shade);
                 if selected {
                     g.rounded(Area(14, y + 1, 388, ROW_H - 3), 6, 0x462d22);
                     g.rect(14, y + 5, 3, 48, ACCENT);
@@ -932,27 +897,34 @@ fn panel(g: &Canvas, a: &App) {
                 } else {
                     tr("TEXT", "TEKS")
                 };
-                let age = elapsed_label(now().saturating_sub(c.created));
-                let mut info = if let Some(d) = details {
-                    format!("{kind}  ·  {}  ·  {age}", d.detail)
+                let age = if a.p.hide_age {
+                    String::new()
                 } else {
-                    format!("{kind}  ·  {age}")
+                    format!("  ·  {}", elapsed_label(now().saturating_sub(c.created)))
+                };
+                let mut info = if let Some(d) = details {
+                    format!("{kind}  ·  {}{age}", d.detail)
+                } else {
+                    format!("{kind}{age}")
                 };
                 if !hide {
                     if let Some(tag) = &c.custom {
-                        info = format!("{kind} / +{tag}  ·  {age}");
-                    } else if let Some(source) = &c.source {
-                        info = format!("{kind} / {}  ·  {age}", source.to_uppercase());
+                        info = format!("{kind} / +{tag}{age}");
+                    } else if let Some(source) = c.source.as_ref().filter(|_| !a.p.hide_app) {
+                        info = format!("{kind} / {}{age}", source.to_uppercase());
                         if let Some(d) = details {
                             info.push_str("  ·  ");
                             info.push_str(&d.detail);
                         }
                     }
                 }
+                if c.copies > 1 && !hide {
+                    info = format!("×{}  ·  {info}", c.copies);
+                }
                 g.text(
                     x,
-                    y + 7,
-                    302 - x,
+                    y + 30,
+                    304 - x,
                     12,
                     if details.is_some_and(|d| d.missing) {
                         0xff997d
@@ -972,18 +944,20 @@ fn panel(g: &Canvas, a: &App) {
                         .nth(120)
                         .map_or(c.label.len(), |z| z.0)]
                 };
-                g.text(x, y + 25, 300 - x, 16, WHITE, text);
+                g.text(x, y + 6, 300 - x, 16, WHITE, text);
                 if !hide {
                     if let Some(term) = term {
-                        g.highlight(x, y + 25, 300 - x, text, term)
+                        g.highlight(x, y + 6, 300 - x, text, term)
                     }
                 }
-                button(
-                    Hit::Pin(row),
-                    14,
-                    if c.pin { "" } else { "" },
-                    if c.pin { ACCENT } else { SUB },
-                );
+                if c.pin || hover || on {
+                    button(
+                        Hit::Pin(row),
+                        14,
+                        if c.pin { "" } else { "" },
+                        if c.pin { ACCENT } else { SUB },
+                    );
+                }
                 if hover || on {
                     button(Hit::Delete(row), 18, "×", SUB);
                 }
@@ -1041,6 +1015,7 @@ fn panel(g: &Canvas, a: &App) {
     }
     g.rect(0, FOOT, WIDTH, HEIGHT - FOOT, INK);
     if !a.settings_open
+        && !a.private_session
         && !a.copied
         && !a.paused
         && !a.ready
@@ -1063,24 +1038,22 @@ fn panel(g: &Canvas, a: &App) {
         }
         for (x, dx, key, label) in [
             (18, 54, "Enter", tr("Paste", "Tempel")),
-            (149, 58, "Space", tr("Preview", "Pratinjau")),
+            (142, 58, "Space", tr("Preview", "Pratinjau")),
+            (302, 40, "Esc", tr("Close", "Tutup")),
         ] {
             g.control(Area(x, FOOT + 9, dx, 24), INK, None);
             g.center(Area(x, FOOT + 9, dx, 24), 12, WHITE, key);
             g.text(x + dx + 9, FOOT + 10, 85, 14, WHITE, label);
         }
-        if a.p.v[21] == 1 {
-            g.right(
-                397,
-                FOOT + 11,
-                SUB,
-                &format!("WS {:.1} MiB", a.ram as f64 / 1024.),
-            );
-        }
         return;
     }
     let selected;
-    let info = if a.copied {
+    let info = if a.private_session && !a.settings_open && a.status.is_empty() {
+        tr(
+            "Private session · History stays temporary",
+            "Sesi privat · Riwayat sementara",
+        )
+    } else if a.copied {
         tr("✓  Copied", "✓  Disalin")
     } else if a.fly.is_some() {
         tr(
@@ -1132,7 +1105,7 @@ fn panel(g: &Canvas, a: &App) {
                 "Enter  Use     Ctrl+Shift+V  Plain text",
                 "Enter  Pakai     Ctrl+Shift+V  Teks biasa",
             ),
-            Hit::Setting(j) => rows(a, menu_items(a.page)[j]).1,
+            Hit::Setting(j) => menu_items(a.page).get(j).map_or("", |&id| rows(a, id).1),
             Hit::Filter => tr(
                 "Filter by type, date, collection or app",
                 "Filter jenis, tanggal, koleksi atau aplikasi",

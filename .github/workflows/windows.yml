@@ -96,7 +96,8 @@ jobs:
           }
           & windres -i installer/Wizard.rc -O coff -o dist/wizard.o
           if ($LASTEXITCODE -ne 0) { throw 'Wizard resources failed' }
-          & gcc -Wall -Wextra -Os -s -municode -mwindows -o dist/Wizard.exe installer/Wizard.c dist/wizard.o -ldwmapi -lgdi32 -lshell32
+          $payloadKiB = [int][Math]::Ceiling(((Get-Item dist/Vector.exe,dist/LICENSE,dist/GUIDE.md,dist/THIRD-PARTY-NOTICES.txt | Measure-Object Length -Sum).Sum) / 1KB)
+          & gcc "-DVECTOR_KIB=$payloadKiB" -Wall -Wextra -Os -s -municode -mwindows -o dist/Wizard.exe installer/Wizard.c dist/wizard.o -ldwmapi -lgdi32 -lshell32
           if ($LASTEXITCODE -ne 0) { throw 'Wizard compilation failed' }
           & $compiler /V2 "/DVERSION=$version" "/DNUMERIC_VERSION=$numeric" installer\Vector.nsi
           if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed' }

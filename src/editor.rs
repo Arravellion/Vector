@@ -206,6 +206,12 @@ impl App {
         let text = self.read_edit();
         self.end_edit(w);
         if key == VK_ESCAPE {
+            if !draft && naming.is_none() {
+                self.query.clear();
+                self.pos = 0;
+                self.clamp();
+                InvalidateRect(w, nil(), 0);
+            }
             return;
         }
         if let Some(key) = naming {
@@ -251,6 +257,193 @@ impl App {
     }
     unsafe fn choose_action(&mut self, w: HWND, id: usize) {
         match id {
+            54..=58 => {
+                let Some(&i) = self.list().get(self.pos) else {
+                    return;
+                };
+                let c = &self.h.0[i];
+                if c.private && self.p.v[6] == 0 {
+                    return;
+                }
+                match id {
+                    54 | 55 => {
+                        if self.exporting || self.private_session {
+                            return;
+                        }
+                        let items = if id == 54 {
+                            vec![c.clone()]
+                        } else {
+                            let Some(list) = self.selection.ordered(&self.h, true) else {
+                                self.status = self.p.tr("Check selection", "Periksa pilihan");
+                                return;
+                            };
+                            list.into_iter().cloned().collect()
+                        };
+                        let dest = w as usize;
+                        self.exporting = std::thread::Builder::new()
+                            .spawn(move || {
+                                let ok = export_selection(items).is_some();
+                                PostMessageW(dest as HWND, EXPORT_DONE, ok as usize, 0);
+                            })
+                            .is_ok();
+                        if self.exporting {
+                            self.status = self.p.tr("Exporting…", "Mengekspor…");
+                        }
+                    }
+                    56 => {
+                        if let Some(path) = c.paths().and_then(|v| v.into_iter().next()) {
+                            if let Some(dir) = std::path::Path::new(&path)
+                                .parent()
+                                .filter(|p| p.is_absolute() && p.is_dir())
+                            {
+                                open_file(w, &dir.to_string_lossy());
+                            }
+                        }
+                    }
+                    57 => {
+                        let result = c
+                            .paths()
+                            .and_then(|v| v.into_iter().next())
+                            .filter(|s| {
+                                !s.starts_with(r"\") && s.to_ascii_lowercase().ends_with(".png")
+                            })
+                            .and_then(|s| {
+                                use std::io::Read;
+                                let mut data = Vec::new();
+                                fs::File::open(s)
+                                    .ok()?
+                                    .take((self.p.single() + 1) as u64)
+                                    .read_to_end(&mut data)
+                                    .ok()?;
+                                if data.len() > self.p.single() {
+                                    return None;
+                                }
+                                png_clip(data, self.p.single())
+                            });
+                        if result.is_some_and(|img| write(w, &img)) {
+                            self.own = GetClipboardSequenceNumber();
+                            self.copied = SetTimer(w, 18, 1000, None) != 0;
+                        } else {
+                            self.status = self.p.tr("PNG unavailable", "PNG tidak tersedia");
+                        }
+                    }
+                    _ => {
+                        self.status = match c.format {
+                            13 => "CF_UNICODETEXT",
+                            8 if c.data.png => "PNG → CF_DIB",
+                            8 => "CF_DIB",
+                            FILES => "CF_HDROP",
+                            _ => "—",
+                        };
+                    }
+                }
+            }
+            59..=61 => {
+                let Some(&i) = self.list().get(self.pos) else {
+                    return;
+                };
+                let c = &self.h.0[i];
+                if c.private && self.p.v[6] == 0 {
+                    return;
+                }
+                let Some(text) = c.full_text() else { return };
+                let text = match id {
+                    59 => text.to_uppercase(),
+                    60 => text.to_lowercase(),
+                    _ => markdown(&text),
+                };
+                if let Some(clip) = Clip::new(
+                    13,
+                    wide(&text).into_iter().flat_map(u16::to_le_bytes).collect(),
+                ) {
+                    if write(w, &clip) {
+                        self.own = GetClipboardSequenceNumber();
+                        ShowWindow(w, SW_HIDE);
+                        if !self.target.is_null()
+                            && self.target != w
+                            && SetForegroundWindow(self.target) != 0
+                        {
+                            self.pending = 30;
+                            SetTimer(w, 2, 20, None);
+                        }
+                    } else {
+                        self.status = self.p.tr("Clipboard busy", "Clipboard sibuk");
+                    }
+                } else {
+                    self.status = self.p.tr("Text too long", "Teks terlalu panjang");
+                }
+            }
+            50..=53 => {
+                let Some(&i) = self.list().get(self.pos) else {
+                    return;
+                };
+                let c = &self.h.0[i];
+                if c.private && self.p.v[6] == 0 {
+                    return;
+                }
+                let text = match id {
+                    50 => {
+                        let Some(paths) = c.paths() else { return };
+                        paths.join("\r\n")
+                    }
+                    51 => {
+                        let Some(clips) = self.selection.ordered(&self.h, self.p.v[6] == 0) else {
+                            return;
+                        };
+                        let Some(lines) = clips
+                            .iter()
+                            .map(|c| c.full_text())
+                            .collect::<Option<Vec<_>>>()
+                        else {
+                            self.status = self.p.tr("Select text only", "Pilih teks saja");
+                            return;
+                        };
+                        lines.join("\r\n")
+                    }
+                    52 => {
+                        let Some(text) = c.full_text() else { return };
+                        markdown(&text)
+                    }
+                    _ => {
+                        let mut next = self.h.clone();
+                        for c in &mut next.0 {
+                            if self.selection.selected(c) {
+                                if self.private_session
+                                    || c.private && self.p.v[6] == 0
+                                    || c.paths().is_some_and(|paths| {
+                                        paths.iter().any(|s| {
+                                            cache_path().is_some_and(|d| {
+                                                std::path::Path::new(s).starts_with(d)
+                                            })
+                                        })
+                                    })
+                                {
+                                    self.status = self
+                                        .p
+                                        .tr("Cannot pin selection", "Tidak dapat menyematkan");
+                                    return;
+                                }
+                                c.pin = true;
+                            }
+                        }
+                        if self.job.is_none() {
+                            self.begin_io(w, DiskOp::Save, next);
+                        }
+                        return;
+                    }
+                };
+                if Clip::new(
+                    13,
+                    wide(&text).into_iter().flat_map(u16::to_le_bytes).collect(),
+                )
+                .is_some_and(|c| write(w, &c))
+                {
+                    self.own = GetClipboardSequenceNumber();
+                    self.copied = SetTimer(w, 18, 1000, None) != 0;
+                } else {
+                    self.status = self.p.tr("Copy failed", "Gagal menyalin")
+                };
+            }
             44..=46 | 49 => {
                 let Some(&i) = self.list().get(self.pos) else {
                     return;
@@ -415,9 +608,36 @@ unsafe fn popup(w: HWND, l: isize) {
                 if clean_url(&c.label).is_some() {
                     add(49, p.tr("Copy clean URL", "Salin URL bersih"));
                 }
+                add(59, p.tr("Paste uppercase", "Tempel huruf besar"));
+                add(60, p.tr("Paste lowercase", "Tempel huruf kecil"));
+                add(61, p.tr("Paste Markdown", "Tempel Markdown"));
                 add(44, p.tr("Copy trimmed", "Salin tanpa spasi luar"));
                 add(45, p.tr("Copy uppercase", "Salin huruf besar"));
                 add(46, p.tr("Copy lowercase", "Salin huruf kecil"));
+            }
+            if !a.private_session && c.format == 8 {
+                add(54, p.tr("Export PNG", "Ekspor PNG"));
+            }
+            if !a.private_session && !a.selection.keys.is_empty() {
+                add(
+                    55,
+                    p.tr("Export selection to disk", "Ekspor pilihan ke disk"),
+                );
+            }
+            add(58, p.tr("Show format", "Tampilkan format"));
+            if c.format == FILES {
+                add(56, p.tr("Open file location", "Buka lokasi berkas"));
+                if c.label.to_ascii_lowercase().ends_with(".png") {
+                    add(57, p.tr("Copy as image", "Salin sebagai gambar"));
+                }
+                add(50, p.tr("Copy paths", "Salin lokasi"));
+            }
+            if c.format == 13 && !(c.private && p.v[6] == 0) {
+                add(52, p.tr("Copy as Markdown", "Salin sebagai Markdown"));
+            }
+            if !a.selection.keys.is_empty() {
+                add(51, p.tr("Join selected text", "Gabungkan teks"));
+                add(53, p.tr("Pin selected", "Pin pilihan"));
             }
             add(3, if c.pin { "Unpin" } else { "Pin" });
             add(
@@ -597,4 +817,50 @@ unsafe fn draw_popup(w: HWND, m: u32, l: isize) -> bool {
         DeleteObject(f);
         true
     })
+}
+impl Clip {
+    fn full_text(&self) -> Option<String> {
+        if self.format != 13 {
+            return None;
+        }
+        self.data.read(|bytes| {
+            String::from_utf16_lossy(
+                &bytes
+                    .chunks_exact(2)
+                    .map(|b| u16::from_le_bytes([b[0], b[1]]))
+                    .take_while(|&n| n != 0)
+                    .collect::<Vec<_>>(),
+            )
+        })
+    }
+}
+const EXPORT_DONE: u32 = WM_APP + 22;
+fn export_selection(items: Vec<Clip>) -> Option<()> {
+    let folder = auxiliary("Exports")?.join(format!("{}-{}", now(), std::process::id()));
+    fs::create_dir_all(&folder).ok()?;
+    for (n, c) in items.into_iter().enumerate() {
+        let path = folder.join(format!(
+            "{:02}.{}",
+            n + 1,
+            if c.format == 8 { "png" } else { "txt" }
+        ));
+        let mut file = fs::File::create_new(&path).ok()?;
+        let result = if c.format == 8 {
+            if c.data.png {
+                c.data.stored(|b| file.write_all(b).ok()).flatten()
+            } else {
+                c.data.read(|b| save_png(b, &mut file)).flatten()
+            }
+        } else {
+            c.full_text()
+                .or_else(|| c.paths().map(|v| v.join("\r\n")))
+                .and_then(|s| file.write_all(s.as_bytes()).ok())
+        };
+        if result.is_none() || file.flush().is_err() {
+            drop(file);
+            let _ = fs::remove_file(path);
+            return None;
+        }
+    }
+    Some(())
 }

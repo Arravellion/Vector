@@ -2,6 +2,16 @@
 
 A local clipboard manager for 64-bit Windows 10 and 11. It uses Rust and Win32/GDI and is based on the VaultClip functions by awmhathif (MIT). The dark panel uses an orange accent (#FF7733), category icons and monospaced metadata. It does not require a background service, WebView, or .NET.
 
+## VECTOR 1.4.0
+
+- Double-click the blank header or logo to center the panel. Native drag uses the last rendered frame. Display lets you hide timestamps and source names or reduce motion.
+- F5 opens Diagnostics. Refresh takes a one-second sample while the window is visible. Ctrl+C copies status without clip contents. Reconnect retries the shortcut and a disconnected listener. Release cache drops preview resources. Use the hidden-panel measurement below for idle memory.
+- Search with #week (Monday through today), app:chrome, ext:pdf, #duplicate, #large or size:>1mb. Size means the stored text or decoded image payload in binary units. File references are excluded. Duplicate counts last for the current session.
+- Shift-click selects a range of unpinned clips. Right-click for Pin selected, Join selected text or Export selection to disk. Ctrl+Z can undo the most recent main-panel clear for up to ten seconds, before another capture or closing the panel.
+- Copy as Markdown wraps a link or quotes text. Copy as image reads the first local PNG. Export PNG and bulk export write **unencrypted** files to the data folder under Exports. File selections export path lists. Keep exports private and delete them separately.
+- Privacy → Private session clears unpinned history on entry and exit after confirmation. It disables pinning, export, virtual video capture and session saving while enabled. Existing favorites remain available. F4 separately hides the panel content and pauses capture. Neither feature changes Windows clipboard history.
+- Clear on lock and 60-second expiry for recognized sensitive text are optional. Both preserve pins. Detection is heuristic. Use Pause or an excluded application for sensitive work.
+
 ## Installation and updates
 
 Pin anything important before closing VECTOR via F2 → About → Quit VECTOR. Only pins survive exit by default. Run the same installer version to repair the application files. For the first upgrade from Relay, quit Relay and run the VECTOR installer from https://github.com/VFadhila97/Vector/releases/latest. Existing pins and settings stay in the RelayClip profile. Setup installs into `%LOCALAPPDATA%\Programs\Vector`. Uninstall through Windows Settings → Apps. Keep your data unless you want to remove pins and preferences.
@@ -21,6 +31,8 @@ The panel uses one layout, about 360 × 400 at 100% scaling. Previous size choic
 VECTOR retains up to 256 paths per copy for local files and folders. Video extensions include MP4, MKV, MOV, AVI, WebM, M4V, WMV, MPEG, MPG, 3GP and TS. Keep the originals in place. Apps that offer a supported virtual video can supply the first matching stream. VECTOR stores temporary videos as unencrypted files under `%LOCALAPPDATA%\RelayClip\VideoCache` with a shared 100 MiB limit. Cleanup removes expired files older than 24 hours on a subsequent sweep. Temporary videos cannot be pinned. A URL stays a link. VECTOR cannot recover video bytes from an app that supplies only a thumbnail or link.
 
 ## Search, select and drag
+
+With no selection, Ctrl+Enter uses the highlighted clip and preselects the next non-sensitive clip when you reopen VECTOR in the same target window. A new capture resets this cycle. Right-click text to paste uppercase, lowercase or Markdown.
 
 - Combine filters such as `#video @explorer`. Type `~clpm` for a case-insensitive, ordered match of “Clipboard Manager”. Use the right-click menu to filter by the source program. VECTOR keeps the program name in memory for the session when available. Pins do not persist it.
 - Ctrl+click or Ctrl+Space selects an unpinned row. Press Delete to remove the selection or Esc to deselect. Ctrl+Z restores the last unpinned row or selection for up to 10 seconds. Undo ends on a new capture, hiding the panel, privacy mode or entering settings. Clear history and pinned deletions are permanent.

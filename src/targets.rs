@@ -13,6 +13,7 @@ enum Hit {
     History,
     Pinned,
     Clear,
+    Diagnostic(usize),
     Tab(usize),
     Setting(usize),
     Paste(usize),
@@ -40,13 +41,19 @@ impl Hit {
             Self::ResetQuery => Area(365, 66, 28, 28),
             Self::History => Area(16, 101, 80, 33),
             Self::Pinned => Area(100, 101, 76, 33),
-            Self::Clear => Area(274, 101, 126, 33),
+            Self::Clear => Area(362, 101, 38, 33),
+            Self::Diagnostic(i) => Area(
+                16 + (i % 2) as i32 * 196,
+                320 + (i / 2) as i32 * 46,
+                188,
+                39,
+            ),
             Self::Tab(j) => Area(12 + j as i32 * 79, 61, 76, 34),
             Self::Setting(j) => Area(
                 14,
                 136 + menu_height(page) * j as i32,
                 388,
-                menu_height(page) - 1,
+                menu_height(page),
             ),
             Self::Paste(j) => Area(14, 136 + ROW_H * j as i32, 294, ROW_H - 1),
             Self::Pin(j) => Area(308, 149 + ROW_H * j as i32, 58, 34),
@@ -274,4 +281,21 @@ fn filter_never_overlaps_drag() {
             assert_eq!(View::default().hit(map(x), map(y)), expected);
         }
     }
+}
+
+#[test]
+fn diagnostic_buttons_and_clear_do_not_intersect_other_actions() {
+    for i in 0..4 {
+        let Area(x, y, w, h) = Hit::Diagnostic(i).area(4);
+        assert!(y + h <= FOOT && x + w < WIDTH);
+        for j in 0..4 {
+            assert_eq!(Hit::Diagnostic(j).area(4).has(x + w / 2, y + h / 2), i == j);
+        }
+    }
+    let v = View {
+        clear: true,
+        ..Default::default()
+    };
+    assert_eq!(v.hit(320, 117), Hit::None);
+    assert_eq!(v.hit(380, 117), Hit::Clear);
 }

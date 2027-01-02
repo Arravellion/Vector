@@ -57,6 +57,7 @@ fn bitmap_clip(b: &[u8], cap: usize, previous: Option<&Clip>) -> Option<Clip> {
         created: now(),
         private: false,
         source: None,
+        copies: 1,
         collection: 0,
         custom: None,
     })
@@ -117,6 +118,7 @@ fn png_clip(mut bytes: Vec<u8>, cap: usize) -> Option<Clip> {
         created: now(),
         private: false,
         source: None,
+        copies: 1,
         collection: 0,
         custom: None,
         pin: false,
@@ -266,4 +268,52 @@ fn lazy_png_round_trip() {
     let loaded = History::decode(&encoded).unwrap();
     assert_eq!(c.data, loaded.0[0].data);
     assert!(!loaded.0[0].data.png);
+}
+
+// Export one scanline at a time. DIB data may be bottom-up or use padded BGR.
+fn save_png(dib_bytes: &[u8], out: impl std::io::Write) -> Option<()> {
+    use std::io::Write;
+    let (width, height) = dib(dib_bytes)?;
+    let (w, h) = (width as usize, height as usize);
+    let step = usize::from(dib_bytes[14]) / 8;
+    let stride = (w * step).next_multiple_of(4);
+    let top_down = dib_bytes[11] & 128 != 0;
+    let alpha = step == 4
+        && dib_bytes[40..40 + stride * h]
+            .chunks_exact(4)
+            .any(|p| p[3] != 0);
+    let mut enc = png::Encoder::new(out, w as u32, h as u32);
+    enc.set_color(png::ColorType::Rgba);
+    enc.set_depth(png::BitDepth::Eight);
+    let mut writer = enc.write_header().ok()?;
+    let mut stream = writer.stream_writer().ok()?;
+    let mut row = vec![0; w * 4];
+    for y in 0..h {
+        let offset = 40 + stride * if top_down { y } else { h - 1 - y };
+        for (dst, bgr) in row
+            .chunks_exact_mut(4)
+            .zip(dib_bytes[offset..offset + step * w].chunks_exact(step))
+        {
+            dst.copy_from_slice(&[bgr[2], bgr[1], bgr[0], if alpha { bgr[3] } else { 255 }]);
+        }
+        stream.write_all(&row).ok()?;
+    }
+    stream.finish().ok()?;
+    writer.finish().ok()
+}
+#[test]
+fn export_padded_bottom_up() {
+    let mut d = vec![0; 40];
+    d[0] = 40;
+    d[4] = 1;
+    d[8] = 2;
+    d[12] = 1;
+    d[14] = 24;
+    d.extend([0, 0, 255, 0, 255, 0, 0, 0]);
+    let mut png = Vec::new();
+    save_png(&d, &mut png).unwrap();
+    assert_eq!(
+        &decode_png(&png, MB).unwrap()[40..],
+        &[255, 0, 0, 255, 0, 0, 255, 255]
+    );
 }

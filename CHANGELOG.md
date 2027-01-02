@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.4.0
+
+- Use a logo-only header, title-first history cards, a compact filter and direct choices in Settings.
+- Animate only changing controls. Stop hover work while dragging and reuse the native window surface.
+- Open Diagnostics with F5 to sample memory and CPU, copy a summary, reconnect or discard preview resources.
+- Search by week, app, file extension, repeat count and payload size. Shift-click to select a range and undo recent clears.
+- Copy Markdown, join text, export PNGs, pin a selection or copy file paths. Add private sessions, clear on lock and sensitive-text expiry.
+- Display installation stages and payload size. Defer scheduled update checks while the panel is open.
+
 ## 1.3.0
 
 - Use a single DPI-aware panel with five visible rows, a centered empty state and a compact settings view.

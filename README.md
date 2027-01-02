@@ -7,13 +7,13 @@
 
 # VECTOR
 
-**v1.3.0** · The panel opens centered on new profiles and follows display scaling. Filter by type, date, collection or source without leaving the panel. Right-click Pause to set a timer or Clear history to choose what to remove. Drag the header to move the panel. Filter clips by application, or right-click a clip and choose **Pin to named collection**. Find your collection with **+project**.
+**v1.4.0** · Double-click the logo area to center the panel. Press **F5** to inspect clipboard and shortcut status. Use **Shift+click** for a range or **Ctrl+Z** to restore a recent clear.
+
+The panel opens centered on new profiles and follows display scaling. Filter by type, date, collection or source without leaving the panel. Right-click Pause to set a timer or Clear history to choose what to remove. Drag the header to move the panel. Filter clips by application, or right-click a clip and choose **Pin to named collection**. Find your collection with **+project**.
 
 Right-click a clip to pin it to Work, Personal or Ideas. Search with **#work #today**, **#yesterday** or **on:2027-01-01**. Text actions copy a trimmed, uppercase or lowercase version without changing the original.
 
-![VECTOR clipboard and installer design preview](docs/Vector-preview.png)
-
-*Design reference. Actual layout follows Windows scaling and language settings.*
+Try **#week app:chrome**, **ext:pdf**, **#duplicate** or **size:>1mb**. See the [guide](docs/GUIDE.md) for export formats and privacy controls.
 
 **Win + V** opens your clipboard history on Windows 10 and 11 x64. Type to search, select a match and press **Enter** to paste it into the previous app.
 
@@ -85,7 +85,7 @@ Try `@explorer #video` for Explorer videos or `~clpm` to find “Clipboard Manag
 | **Ctrl + Enter** | Paste selected clips in selection order |
 | **F3** then **Space** | Play a local video using its associated Windows player |
 | **F2** | Open settings |
-| **F5** · **F6** | Sample CPU and RAM · reconnect shortcuts |
+| **F5** · **F6** | Open Diagnostics and sample CPU and RAM · reconnect shortcuts |
 | **Ctrl + Enter** · **Esc** | Paste an edited draft · cancel editing |
 
 **Win + V** is enabled on fresh profiles. For existing profiles, select the Win + V option in Setup or enable **F2 → General → Replace Win + V**. Turn it off or quit VECTOR to restore the Windows shortcut. If Windows handles the shortcut in an elevated app, use **Ctrl + Alt + V** and press **F5** to check the input route. Automatic paste into elevated windows may also be blocked.

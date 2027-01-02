@@ -9,6 +9,7 @@ enum PanelMenu {
     Filter,
     Pause,
     Clear,
+    Option(usize),
 }
 struct Flyout {
     kind: PanelMenu,
@@ -31,7 +32,7 @@ impl Flyout {
         let mut groups = vec![(
             t("Type", "Jenis"),
             entries(&[
-                ("", t("All", "Semua")),
+                ("", t("All clips", "Semua item")),
                 ("#text", t("Text", "Teks")),
                 ("#image", t("Images", "Gambar")),
                 ("#video", "Video"),
@@ -45,6 +46,7 @@ impl Flyout {
                     ("5", t("5 minutes", "5 menit")),
                     ("15", t("15 minutes", "15 menit")),
                     ("30", t("30 minutes", "30 menit")),
+                    ("60", t("60 minutes", "60 menit")),
                     ("0", t("Resume", "Lanjutkan")),
                 ]),
             )];
@@ -65,6 +67,8 @@ impl Flyout {
                     ("#link", t("Links", "Tautan")),
                     ("#color", t("Colors", "Warna")),
                     ("#code", t("Code", "Kode")),
+                    ("#duplicate", t("Duplicates", "Duplikat")),
+                    ("#large", t("Large clips", "Item besar")),
                 ]),
             ));
             groups.push((
@@ -72,6 +76,7 @@ impl Flyout {
                 entries(&[
                     ("#today", t("Today", "Hari ini")),
                     ("#yesterday", t("Yesterday", "Kemarin")),
+                    ("#week", t("This week", "Minggu ini")),
                 ]),
             ));
             let mut pins: Vec<(String, String)> = entries(&[
@@ -142,7 +147,26 @@ impl Flyout {
     fn visible(&self) -> usize {
         self.count().saturating_sub(self.top).min(7)
     }
+    fn compact(&self) -> bool {
+        self.kind == PanelMenu::Filter && self.group == 0
+    }
     fn hit(&self, x: i32, y: i32) -> Option<Pick> {
+        if self.compact() {
+            if !(194..393).contains(&x) || y < 147 {
+                return None;
+            }
+            if (147..177).contains(&y) {
+                return Some(Pick::Item(0));
+            }
+            if (197..309).contains(&y) {
+                return Some(Pick::Item(1 + ((y - 197) / 28) as usize));
+            }
+            if y >= 315 {
+                let i = 1 + ((y - 315) / 25) as usize;
+                return (i < self.groups.len()).then_some(Pick::Group(i));
+            }
+            return None;
+        }
         if !(148..386).contains(&y) {
             return None;
         }
@@ -162,6 +186,74 @@ impl Flyout {
         self.confirm = None;
     }
     fn paint(&self, g: &Canvas, a: &App) {
+        if self.compact() {
+            let height = 177 + 25 * (self.groups.len() as i32 - 1);
+            g.rounded(Area(186, 139, 214, height + 4), 8, 0x53585e);
+            g.rounded(Area(187, 140, 212, height + 2), 7, 0x22262b);
+            let q = String::from_utf16_lossy(&a.query);
+            let row = |pick, y, h, label: &str, icon: &str, active| {
+                let v = a.level(Effect::Menu(pick), (self.focus == Some(pick)) as u8 as f32);
+                if v > 0. {
+                    g.rounded(
+                        Area(194, y, 199, h - 1),
+                        5,
+                        shade_between(0x22262b, 0x3a4047, v),
+                    )
+                }
+                let group = matches!(pick, Pick::Group(_));
+                if !group {
+                    g.center(
+                        Area(195, y, 30, h),
+                        14,
+                        if active { ACCENT } else { SUB },
+                        if active { "✓" } else { icon },
+                    );
+                }
+                g.text(
+                    if group { 203 } else { 231 },
+                    y + (h - 21) / 2,
+                    144,
+                    14,
+                    if active { ACCENT } else { WHITE },
+                    label,
+                );
+                if group {
+                    g.center(Area(365, y, 24, h), 14, SUB, "›");
+                }
+            };
+            g.text(204, 176, 145, 12, SUB, a.p.tr("TYPE", "JENIS"));
+            for (i, (tag, name)) in self.groups[0].1.iter().enumerate() {
+                let active = if i == 0 {
+                    !q.split_whitespace().any(|s| s.starts_with(['#', '+', '@']))
+                } else {
+                    q.split_whitespace().any(|s| s == tag)
+                };
+                row(
+                    Pick::Item(i),
+                    if i == 0 {
+                        147
+                    } else {
+                        197 + (i as i32 - 1) * 28
+                    },
+                    28,
+                    name,
+                    ["", "", "", "", ""][i],
+                    active,
+                );
+            }
+            g.rect(197, 311, 192, 1, EDGE);
+            for (i, (name, _)) in self.groups.iter().enumerate().skip(1) {
+                row(
+                    Pick::Group(i),
+                    315 + 25 * (i as i32 - 1),
+                    25,
+                    name,
+                    "",
+                    false,
+                );
+            }
+            return;
+        }
         let n = self.visible().max(self.groups.len()) as i32;
         let h = 16 + 34 * n;
         g.rounded(Area(16, 139, 384, h + 2), 8, EDGE);
@@ -169,8 +261,20 @@ impl Flyout {
         g.rect(162, 148, 1, h - 16, EDGE);
         for (i, (name, _)) in self.groups.iter().enumerate() {
             let y = 148 + 34 * i as i32;
-            if i == self.group || self.focus == Some(Pick::Group(i)) {
-                g.rounded(Area(25, y, 134, 33), 5, EDGE)
+            let level = a.level(
+                Effect::Menu(Pick::Group(i)),
+                (self.focus == Some(Pick::Group(i))) as u8 as f32,
+            );
+            if i == self.group || level > 0. {
+                g.rounded(
+                    Area(25, y, 134, 33),
+                    5,
+                    shade_between(
+                        if i == self.group { 0x35251e } else { ACTIVE },
+                        0x383e44,
+                        level,
+                    ),
+                )
             }
             if i == self.group {
                 g.rect(25, y + 8, 2, 17, ACCENT)
@@ -189,14 +293,44 @@ impl Flyout {
             let i = self.top + j;
             let y = 148 + 34 * j as i32;
             let (tag, name) = &self.groups[self.group].1[i];
-            let active = self.kind == PanelMenu::Filter
-                && if tag.is_empty() {
-                    !q.split_whitespace().any(|s| s.starts_with(['#', '+', '@']))
+            let active = if let PanelMenu::Option(id) = self.kind {
+                i == if id == 31 {
+                    a.p.indonesian as usize
                 } else {
-                    q.split_whitespace().any(|s| s == tag)
+                    a.p.v[id]
+                }
+            } else {
+                self.kind == PanelMenu::Filter
+                    && if tag.is_empty() {
+                        !q.split_whitespace().any(|s| s.starts_with(['#', '+', '@']))
+                    } else {
+                        q.split_whitespace().any(|s| s == tag)
+                    }
+            };
+            let level = a.level(
+                Effect::Menu(Pick::Item(i)),
+                (self.focus == Some(Pick::Item(i))) as u8 as f32,
+            );
+            if level > 0. {
+                g.rounded(
+                    Area(166, y, 224, 33),
+                    5,
+                    shade_between(ACTIVE, 0x383e44, level),
+                )
+            }
+            if !active {
+                let icon = match tag.as_str() {
+                    "#text" => "",
+                    "#image" => "",
+                    "#file" => "",
+                    "#video" => "",
+                    "#code" => "",
+                    "#link" => "",
+                    "#color" => "",
+                    "#today" | "#yesterday" | "#week" => "",
+                    _ => "",
                 };
-            if self.focus == Some(Pick::Item(i)) {
-                g.rounded(Area(166, y, 224, 33), 5, EDGE)
+                g.center(Area(166, y, 26, 33), 14, SUB, icon);
             }
             if active {
                 g.center(Area(166, y, 26, 33), 14, ACCENT, "✓")
@@ -246,6 +380,7 @@ impl App {
         let Some(f) = self.fly.as_mut() else {
             return false;
         };
+        let old_focus = f.focus;
         let mut choose = None;
         let mut close = false;
         match m {
@@ -256,12 +391,21 @@ impl App {
                 let hit = f.hit(x, y);
                 SetCursor(LoadCursorW(
                     nil(),
-                    if hit.is_some() || Hit::Filter.area(0).has(x, y) {
+                    if hit.is_some() || !self.settings_open && Hit::Filter.area(0).has(x, y) {
                         IDC_HAND
                     } else {
                         IDC_ARROW
                     },
                 ));
+                if m == WM_MOUSEMOVE && !self.pointer.tracking {
+                    let mut t = TRACKMOUSEEVENT {
+                        cbSize: size_of::<TRACKMOUSEEVENT>() as _,
+                        dwFlags: TME_LEAVE,
+                        hwndTrack: w,
+                        dwHoverTime: 0,
+                    };
+                    self.pointer.tracking = TrackMouseEvent(&mut t) != 0;
+                }
                 if m == WM_MOUSEMOVE && f.focus == hit {
                     return true;
                 }
@@ -331,6 +475,20 @@ impl App {
                 self.fly = None;
                 self.status = "";
                 match kind {
+                    PanelMenu::Option(id) => {
+                        let old = if id == 31 {
+                            self.p.indonesian as usize
+                        } else {
+                            self.p.v[id]
+                        };
+                        if old != i {
+                            self.option = Some(i);
+                            self.change(w, id);
+                            if self.ask != Some(id) {
+                                self.option = None;
+                            }
+                        }
+                    }
                     PanelMenu::Filter => {
                         let old = String::from_utf16_lossy(&self.query);
                         let mut query = tag.clone();
@@ -360,7 +518,12 @@ impl App {
                         if self.job.is_none() {
                             let t = now();
                             self.selection = Selection::default();
-                            self.h.0.retain(|c| !clear_match(c, &tag, t));
+                            for c in &self.h.0 {
+                                if clear_match(c, &tag, t) {
+                                    self.selection.toggle(c);
+                                }
+                            }
+                            self.remove_selection(w, None);
                             self.search.valid = false;
                             self.expiry(w);
                             self.clamp();
@@ -374,6 +537,15 @@ impl App {
             }
             None => {}
         }
+        let focus = f.focus;
+        if old_focus != focus {
+            if let Some(h) = old_focus {
+                self.transition(w, Effect::Menu(h), 1., 0., 120.)
+            }
+            if let Some(h) = focus {
+                self.transition(w, Effect::Menu(h), 0., 1., 100.)
+            }
+        }
         if close {
             self.fly = None;
             InvalidateRect(w, nil(), 0);
@@ -383,7 +555,7 @@ impl App {
                 left: px(15, d),
                 top: px(138, d),
                 right: px(402, d),
-                bottom: px(396, d),
+                bottom: px(FOOT, d),
             };
             InvalidateRect(w, &r, 0);
         }
@@ -402,6 +574,9 @@ fn menu_geometry_and_scroll() {
     let mut f = Flyout::new(PanelMenu::Filter, &a);
     assert_eq!(f.hit(220, 117), None);
     assert_eq!(f.hit(220, 151), Some(Pick::Item(0)));
+    assert_eq!(f.hit(220, 230), Some(Pick::Item(2)));
+    assert_eq!(f.hit(220, 350), Some(Pick::Group(2)));
+    assert_eq!(f.hit(100, 220), None);
     f.group(f.groups.len() - 1);
     f.top = 7;
     assert_eq!(f.visible(), 7);

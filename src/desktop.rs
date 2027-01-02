@@ -336,7 +336,14 @@ struct App {
     cpu: Option<f64>,
     open_ms: Option<u128>,
     manager_target: bool,
-    hover_start: Option<std::time::Instant>,
+    cycle: Option<(HWND, Weak<Payload>)>,
+    exporting: bool,
+    private_session: bool,
+    drop_after_io: bool,
+    locked: bool,
+    option: Option<usize>,
+    diag: bool,
+    transitions: Vec<Tween>,
     animate: bool,
     defer_thumbs: bool,
     excluded: Exclusions,
@@ -375,6 +382,7 @@ include!("media.rs");
 include!("storage.rs");
 include!("settings.rs");
 include!("pointer.rs");
+include!("diagnostics.rs");
 include!("actions.rs");
 impl App {
     fn list(&self) -> &[usize] {
@@ -401,6 +409,7 @@ impl App {
     }
     unsafe fn show(&mut self, w: HWND) {
         self.end_edit(w);
+        self.diag = false;
         self.fly = None;
         if self.closing.take().is_some() {
             KillTimer(w, 13);
@@ -435,21 +444,30 @@ impl App {
         self.settings(false);
         self.expiry(w);
         self.clamp();
+        if let Some((target, key)) = self.cycle.take() {
+            if target == self.target && !self.privacy {
+                if let Some(pos) = self.list().iter().position(|&i| {
+                    key.as_ptr() == Arc::as_ptr(&self.h.0[i].data) && !self.h.0[i].private
+                }) {
+                    self.pos = pos;
+                    self.clamp();
+                }
+            }
+        }
         self.defer_thumbs = self.p.v[22] == 0
             && self
                 .list()
                 .iter()
                 .take(ROWS)
                 .any(|&i| self.h.0[i].format == 8);
-        self.hover_start = None;
+        self.transitions.clear();
         self.cpu_start = None;
         self.cpu = None;
         self.place(w);
         KillTimer(w, 4);
         self.motion = None;
         let mut enabled: i32 = 0;
-        self.animate = self.p.v[23] == 0
-            && GetSystemMetrics(SM_REMOTESESSION) == 0
+        self.animate = GetSystemMetrics(SM_REMOTESESSION) == 0
             && SystemParametersInfoW(
                 SPI_GETCLIENTAREAANIMATION,
                 0,
@@ -457,7 +475,7 @@ impl App {
                 0,
             ) != 0
             && enabled != 0;
-        if self.animate {
+        if self.animate && self.p.v[23] == 0 {
             let mut r = zeroed();
             GetWindowRect(w, &mut r);
             let (area, d) = work_area(POINT {
@@ -508,6 +526,10 @@ impl App {
         self.action(w, action, None)
     }
     unsafe fn action(&mut self, w: HWND, action: u32, custom: Option<Arc<str>>) {
+        if self.private_session && matches!(action, 3 | 40..=43) {
+            self.status = self.p.tr("Private session", "Sesi privat");
+            return;
+        }
         if self.job.is_some() && matches!(action, 3 | 4 | 5 | 15 | 40..=43) {
             return;
         }
@@ -586,7 +608,10 @@ impl App {
             4 => {
                 if self.confirm {
                     self.selection = Selection::default();
-                    self.h.clear_unpinned();
+                    for c in &self.h.0 {
+                        self.selection.toggle(c);
+                    }
+                    self.remove_selection(w, None);
                     self.confirm = false
                 } else {
                     self.confirm = true
@@ -667,6 +692,7 @@ impl App {
             }
         }
         if changed {
+            self.cycle = None;
             if IsWindowVisible(w) != 0 && !self.privacy && !self.settings_open {
                 self.copied = SetTimer(w, 18, 1000, None) != 0;
             }
@@ -697,7 +723,7 @@ impl App {
         }
         if m == WM_TIMER && k == 13 {
             if let Some(t) = self.closing {
-                let p = (t.elapsed().as_secs_f32() / 0.12).min(1.);
+                let p = (t.elapsed().as_secs_f32() / 0.10).min(1.);
                 if p < 1. && IsWindowVisible(w) != 0 {
                     SetLayeredWindowAttributes(w, 0, (255. * (1. - p * p)) as u8, LWA_ALPHA);
                     return;
@@ -853,18 +879,12 @@ impl App {
             return;
         }
         if m == WM_TIMER && k == 6 {
-            if self
-                .hover_start
-                .is_none_or(|t| t.elapsed().as_millis() >= 80)
-            {
-                KillTimer(w, 6);
-                self.hover_start = None;
-            }
-            self.redraw_hit(w, self.pointer.hot);
+            self.tick_ui(w);
             return;
         }
         if !self.privacy && m == WM_KEYDOWN && k == VK_F5 as usize && l & (1 << 30) == 0 {
             self.settings(true);
+            self.diag = true;
             self.page = 4;
             self.cursor = 4;
             self.ram = memory();
@@ -892,6 +912,7 @@ impl App {
             clear_fade(w);
             KillTimer(w, 4);
             self.defer_thumbs = false;
+            InvalidateRect(w, nil(), 0);
             if let Some((_, x, y, _)) = self.motion.take() {
                 SetWindowPos(
                     w,
@@ -930,6 +951,8 @@ impl App {
             self.motion = None;
             self.defer_thumbs = false;
             clear_fade(w);
+            InvalidateRect(w, nil(), 0);
+            self.schedule_info(w);
             return;
         }
         if m == WM_KEYDOWN && k == VK_F4 as usize && l & (1 << 30) == 0 {
@@ -952,6 +975,17 @@ impl App {
             if m == WM_KEYDOWN && k == VK_ESCAPE as usize {
                 ShowWindow(w, SW_HIDE);
             }
+            return;
+        }
+        if self.diag && matches!(m, WM_KEYDOWN | WM_CHAR | WM_MOUSEWHEEL) {
+            if m == WM_KEYDOWN {
+                match k as u16 {
+                    VK_ESCAPE | VK_BACK => self.settings(true),
+                    VK_C if down(VK_CONTROL) => self.diagnostic_action(w, 1),
+                    _ => {}
+                }
+            }
+            InvalidateRect(w, nil(), 0);
             return;
         }
         if self.preview && m == WM_KEYDOWN && k == VK_SPACE as usize && l & (1 << 30) == 0 {
@@ -1024,6 +1058,17 @@ impl App {
             self.status = "";
         }
         match m {
+            EXPORT_DONE => {
+                self.exporting = false;
+                self.status = if k != 0 {
+                    self.p.tr(
+                        "Saved · Data folder / Exports",
+                        "Tersimpan · Folder data / Exports",
+                    )
+                } else {
+                    self.p.tr("Export incomplete", "Ekspor tidak lengkap")
+                };
+            }
             INFO_DONE => {
                 if let Some(t) = self.info_job.take().and_then(|j| j.join().ok().flatten()) {
                     if IsWindowVisible(w) != 0
@@ -1040,7 +1085,7 @@ impl App {
             MEDIA_DONE => {
                 if let Some(c) = self.media_job.take().and_then(|j| j.join().ok().flatten()) {
                     SetTimer(w, 11, 86400000, None);
-                    if !self.paused && !self.privacy {
+                    if !self.locked && !self.private_session && !self.paused && !self.privacy {
                         if self.job.is_some() {
                             self.inbox.push(c, &self.p)
                         } else {
@@ -1054,7 +1099,7 @@ impl App {
                     )
                 }
                 if let Some(req) = self.next_video.take() {
-                    if !self.paused && !self.privacy {
+                    if !self.locked && !self.private_session && !self.paused && !self.privacy {
                         self.start_video(w, req)
                     }
                 }
@@ -1143,7 +1188,8 @@ impl App {
                     self.retry = 9
                 }
                 let sequence = GetClipboardSequenceNumber();
-                if self.privacy
+                if self.locked
+                    || self.privacy
                     || self.paused
                     || (sequence != 0 && (sequence == self.own || sequence == self.seen))
                 {
@@ -1162,7 +1208,7 @@ impl App {
                 if let Ok(Some(c)) = &mut captured {
                     c.source = source.clone()
                 }
-                if let Some(mut req) = video {
+                if let Some(mut req) = video.filter(|_| !self.private_session) {
                     req.source = source;
                     self.start_video(w, req);
                 }
@@ -1294,8 +1340,21 @@ impl App {
                     VK_UP => self.pos = self.pos.saturating_sub(1),
                     VK_HOME => self.pos = 0,
                     VK_END => self.pos = self.list().len(),
+                    VK_ESCAPE if !self.query.is_empty() => {
+                        self.query.clear();
+                        self.pos = 0;
+                    }
                     VK_ESCAPE => self.act(w, 8),
-                    VK_TAB => self.act(w, 7),
+                    VK_TAB => {
+                        self.transition(
+                            w,
+                            Effect::Tabs(false),
+                            self.only as u8 as f32,
+                            (!self.only) as u8 as f32,
+                            150.,
+                        );
+                        self.act(w, 7)
+                    }
                     VK_F3 | VK_SPACE if l & (1 << 30) == 0 => {
                         if let Some(&i) = self.list().get(self.pos) {
                             let c = &self.h.0[i];
@@ -1329,6 +1388,20 @@ impl App {
                     VK_RETURN if down(VK_CONTROL) && !self.selection.keys.is_empty() => {
                         if l & (1 << 30) == 0 {
                             self.start_batch(w)
+                        }
+                    }
+                    VK_RETURN if down(VK_CONTROL) && l & (1 << 30) == 0 => {
+                        let next = self
+                            .list()
+                            .iter()
+                            .skip(self.pos + 1)
+                            .chain(self.list().iter().take(self.pos))
+                            .map(|&i| &self.h.0[i])
+                            .find(|c| !c.private)
+                            .map(|c| (self.target, Arc::downgrade(&c.data)));
+                        self.act(w, 1);
+                        if IsWindowVisible(w) == 0 {
+                            self.cycle = next;
                         }
                     }
                     VK_RETURN => self.act(w, 1),
@@ -1470,7 +1543,8 @@ thread_local! {
 }
 unsafe fn reconnect_listener(w: HWND) {
     KillTimer(w, 16);
-    if AddClipboardFormatListener(w) != 0 {
+    LISTENING.set(AddClipboardFormatListener(w) != 0);
+    if LISTENING.get() {
         PostMessageW(w, WM_CLIPBOARDUPDATE, 0, 0);
     } else if let Some(n) = LISTENER_RETRIES.get().checked_sub(1) {
         LISTENER_RETRIES.set(n);
@@ -1590,6 +1664,18 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
             SetDCBrushColor(dc, color(ACTIVE));
             return GetStockObject(DC_BRUSH) as isize;
         }
+        WM_NCLBUTTONDBLCLK if k == HTCAPTION as usize => {
+            STATE.with(|s| {
+                if let Ok(mut a) = s.try_borrow_mut() {
+                    a.p.placed = false;
+                    a.p.v[18] = CENTERED;
+                    a.place(w);
+                    a.store();
+                }
+            });
+            return 0;
+        }
+        WM_LBUTTONDBLCLK => return proc(w, WM_LBUTTONDOWN, k, l),
         WM_SETCURSOR if (l as u16) == HTCAPTION as u16 => {
             SetCursor(LoadCursorW(
                 nil(),
@@ -1619,7 +1705,7 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
                                 Hit::None
                             }
                         } else {
-                            a.viewport().hit(x, y)
+                            a.hit_at(x, y)
                         }
                     })
             });
@@ -1657,7 +1743,9 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
                 if k == 1 {
                     shortcut::refresh_hook();
                 }
-                SetTimer(w, 14, if k == 1 { 230 } else { 70 }, None);
+                if SetTimer(w, 14, if k == 1 { 180 } else { 70 }, None) == 0 {
+                    shortcut::recover(w);
+                }
             }
             return 0;
         }
@@ -1677,6 +1765,23 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
         WM_WTSSESSION_CHANGE if k == WTS_SESSION_LOCK as usize => {
             KillTimer(w, 15);
             KillTimer(w, 2);
+            STATE.with(|s| {
+                if let Ok(mut a) = s.try_borrow_mut() {
+                    a.batch.clear();
+                    a.pending = 0;
+                    a.locked = true;
+                    a.cycle = None;
+                    if a.p.clear_lock {
+                        a.drop_after_io = a.job.is_some();
+                        a.seen = GetClipboardSequenceNumber();
+                        a.h.clear_unpinned();
+                        a.inbox = Inbox::default();
+                        a.search.valid = false;
+                        a.selection = Selection::default();
+                        let _ = purge_session();
+                    }
+                }
+            });
             ShowWindow(w, SW_HIDE);
             return 0;
         }
@@ -1684,6 +1789,16 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
             || (m == WM_WTSSESSION_CHANGE && k == WTS_SESSION_UNLOCK as usize)
             || (m != 0 && m == SHELL_RESTART.get()) =>
         {
+            if m == WM_WTSSESSION_CHANGE {
+                STATE.with(|s| {
+                    if let Ok(mut a) = s.try_borrow_mut() {
+                        a.locked = false;
+                        if a.p.clear_lock {
+                            a.seen = GetClipboardSequenceNumber();
+                        }
+                    }
+                });
+            }
             RemoveClipboardFormatListener(w);
             LISTENER_RETRIES.set(3);
             reconnect_listener(w);
@@ -1700,6 +1815,9 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
             STATE.with(|s| {
                 if let Ok(mut a) = s.try_borrow_mut() {
                     a.end_edit(w);
+                    a.transitions.clear();
+                    a.pointer.hot = Hit::None;
+                    a.hint = false;
                     a.motion = None;
                     a.defer_thumbs = false;
                 }
@@ -1716,6 +1834,7 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
             GetWindowRect(w, &mut r);
             STATE.with(|s| {
                 if let Ok(mut a) = s.try_borrow_mut() {
+                    a.defer_thumbs = false;
                     a.schedule_info(w);
                     if origin.is_none() || origin == Some((r.left, r.top)) {
                         return;
@@ -1735,6 +1854,9 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
             STATE.with(|s| {
                 if let Ok(mut a) = s.try_borrow_mut() {
                     a.end_edit(w);
+                    a.transitions.clear();
+                    a.pointer.hot = Hit::None;
+                    a.hint = false;
                     a.motion = None;
                     a.defer_thumbs = false;
                 }
@@ -1777,6 +1899,9 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
             STATE.with(|s| {
                 if let Ok(mut a) = s.try_borrow_mut() {
                     a.end_edit(w);
+                    a.transitions.clear();
+                    a.pointer.hot = Hit::None;
+                    a.hint = false;
                     a.motion = None;
                     a.defer_thumbs = false;
                 }
@@ -1850,6 +1975,9 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
                 if let Some(job) = a.job.take() {
                     if let Ok(Some(h)) = job.join() {
                         a.h = h;
+                        if a.drop_after_io {
+                            a.h.clear_unpinned();
+                        }
                     } else {
                         alert(a.p.tr(
                             "Could not save the last change.",
@@ -1857,7 +1985,7 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
                         ))
                     }
                 }
-                if a.p.remember {
+                if a.p.remember && !a.private_session {
                     let queued = std::mem::take(&mut a.inbox.0);
                     let prefs = a.p.clone();
                     for clip in queued {
@@ -1876,8 +2004,8 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
             RemoveClipboardFormatListener(w);
             PostQuitMessage(0);
         }
-        AUTO_CHECK | WM_COMMAND | EDIT_PASS | EDIT_DONE | INFO_DONE | MEDIA_DONE | AFTER_OPEN
-        | RECONNECT | UPDATE_DONE | STORAGE_DONE | WM_HOTKEY | WIN_V | OPEN_PANEL
+        EXPORT_DONE | AUTO_CHECK | WM_COMMAND | EDIT_PASS | EDIT_DONE | INFO_DONE | MEDIA_DONE
+        | AFTER_OPEN | RECONNECT | UPDATE_DONE | STORAGE_DONE | WM_HOTKEY | WIN_V | OPEN_PANEL
         | OPEN_SETTINGS | WM_CLIPBOARDUPDATE | WM_TIMER | WM_LBUTTONUP | WM_MOUSEMOVE
         | WM_MOUSELEAVE | WM_LBUTTONDOWN | WM_CAPTURECHANGED | WM_CANCELMODE | WM_MOUSEWHEEL
         | WM_KEYDOWN | WM_CHAR => {
@@ -1900,6 +2028,7 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
                         a.end_edit(w);
                     }
                     if MOVING.get().is_none()
+                        && !(m == WM_TIMER && matches!(k, 4..=8 | 13 | 18))
                         && !matches!(m, WM_MOUSEMOVE | WM_MOUSELEAVE | WM_LBUTTONDOWN)
                     {
                         a.schedule_info(w)
@@ -1910,6 +2039,7 @@ unsafe extern "system" fn proc(w: HWND, m: u32, k: usize, l: isize) -> isize {
                         | EDIT_PASS
                         | EDIT_DONE
                         | INFO_DONE
+                        | EXPORT_DONE
                         | MEDIA_DONE
                         | AFTER_OPEN
                         | RECONNECT
@@ -2090,7 +2220,7 @@ pub unsafe fn run() {
     wc.hIcon = LoadIconW(instance, 101usize as *const u16);
     wc.lpszClassName = id;
     wc.hCursor = LoadCursorW(nil(), IDC_ARROW);
-    wc.style = CS_DROPSHADOW;
+    wc.style = CS_DROPSHADOW | CS_DBLCLKS;
     RegisterClassW(&wc);
     let w = CreateWindowExW(
         WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
@@ -2245,7 +2375,13 @@ fn panel_toggle_windows() {
         SendMessageW(w, WM_HOTKEY, 1, 0);
         assert_ne!(IsWindowVisible(w), 0);
         SendMessageW(w, WM_KEYDOWN, VK_F5 as usize, 0);
-        STATE.with(|s| assert_eq!(s.borrow().page, 4));
+        STATE.with(|s| {
+            let a = s.borrow();
+            assert_eq!(a.page, 4);
+            assert!(a.diag);
+        });
+        SendMessageW(w, WM_KEYDOWN, VK_ESCAPE as usize, 0);
+        STATE.with(|s| assert!(!s.borrow().diag));
         SendMessageW(w, WM_HOTKEY, 1, 0);
         assert_eq!(IsWindowVisible(w), 0);
         STATE.with(|s| s.borrow_mut().p.v[5] = 0);
@@ -2269,6 +2405,7 @@ fn panel_toggle_windows() {
         STATE.with(|s| assert!(!s.borrow().preview));
         SendMessageW(w, WM_ENTERSIZEMOVE, 0, 0);
         assert!(MOVING.get().is_some());
+        STATE.with(|s| assert!(s.borrow().transitions.is_empty()));
         InvalidateRect(w, nil(), 0);
         UpdateWindow(w);
         SendMessageW(w, WM_EXITSIZEMOVE, 0, 0);

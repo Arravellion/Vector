@@ -330,7 +330,10 @@ impl Tile {
     }
 }
 impl Canvas {
-    fn control(&self, Area(x, y, w, h): Area, bg: u32, toggle: Option<bool>) {
+    fn control(&self, r: Area, bg: u32, toggle: Option<bool>) {
+        self.slider(r, bg, toggle, None)
+    }
+    fn slider(&self, Area(x, y, w, h): Area, bg: u32, toggle: Option<bool>, progress: Option<f32>) {
         if !self.visible(y, h) {
             return;
         }
@@ -338,16 +341,23 @@ impl Canvas {
         unsafe {
             let key = (r.right - r.left, r.bottom - r.top, bg, toggle);
             let mut cache = self.8.borrow_mut();
-            if let Some((_, tile)) = cache.iter().find(|(k, _)| *k == key) {
+            if let Some((_, tile)) = cache.iter().find(|(k, _)| progress.is_none() && *k == key) {
                 tile.show(self.0, r);
                 return;
             }
             if let Some(tile) = Tile::render(self.0, r, bg, |dc, w, h| {
                 if let Some(on) = toggle {
-                    SetDCBrushColor(dc, color(if on { ACCENT } else { 0x616771 }));
+                    SetDCBrushColor(
+                        dc,
+                        color(shade_between(
+                            0x616771,
+                            ACCENT,
+                            progress.unwrap_or(on as u8 as f32),
+                        )),
+                    );
                     RoundRect(dc, 0, 0, w, h, h, h);
                     let pad = (h / 9).max(2);
-                    let x = if on { w - h } else { 0 };
+                    let x = ((w - h) as f32 * progress.unwrap_or(on as u8 as f32)).round() as i32;
                     SetDCBrushColor(dc, color(WHITE));
                     Ellipse(dc, x + pad, pad, x + h - pad, h - pad);
                 } else {
@@ -359,7 +369,10 @@ impl Canvas {
                 }
             }) {
                 tile.show(self.0, r);
-                if matches!(bg, INK | BG | ACTIVE | 0x202225 | 0x303438) && cache.len() < 12 {
+                if progress.is_none()
+                    && matches!(bg, INK | BG | ACTIVE | 0x202225 | 0x303438)
+                    && cache.len() < 12
+                {
                     cache.push((key, tile));
                 }
             }

@@ -58,6 +58,16 @@ LangString failed ${LANG_INDONESIAN} "Berkas gagal diganti."
  SetErrorLevel 1
  Quit
 !macroend
+!macro SetupStep step
+ ${If} $Choice >= 32
+   Push $0
+   FindWindow $0 "Vector.Setup.Window"
+   ${If} $0 != 0
+     SendMessage $0 0x8025 ${step} 0 /TIMEOUT=300
+   ${EndIf}
+   Pop $0
+ ${EndIf}
+!macroend
 !macro CheckVECTOR
  FindWindow $0 "RelayClip.Panel.v1"
  ${If} $0 != 0
@@ -209,6 +219,7 @@ Section
  Delete "$Stage"
  CreateDirectory "$Stage"
  IfErrors early
+ !insertmacro SetupStep 1
  SetOutPath "$Stage"
  SetOverwrite on
  ClearErrors
@@ -224,6 +235,7 @@ Section
  !insertmacro Swap LICENSE
  !insertmacro Swap THIRD-PARTY-NOTICES.txt
  !insertmacro Swap Uninstall.exe
+ !insertmacro SetupStep 2
  ${If} $Updating == 1
  ${OrIf} $Choice >= 32
  ${OrIf} $Migrate == 1
@@ -234,6 +246,7 @@ Section
    Goto failed
  ${EndIf}
  ${If} $Choice >= 32
+   !insertmacro SetupStep 3
    StrCpy $0 "en"
    ${If} $LANGUAGE == ${LANG_INDONESIAN}
      StrCpy $0 "id"

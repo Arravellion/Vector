@@ -146,3 +146,24 @@ fn named_pin_survives_save_and_duplicate() {
         assert_eq!(search.result.len(), n);
     }
 }
+
+#[test]
+fn undo_clear_preserves_payload_identity() {
+    let mut h = History::default();
+    for v in b"abc" {
+        h.add(Clip::new(13, vec![*v, 0, 0, 0]).unwrap());
+    }
+    h.0[1].pin = true;
+    let snapshot = h.clone();
+    let mut s = Selection::default();
+    for c in &h.0 {
+        s.toggle(c);
+    }
+    s.remove(&mut h, None);
+    assert_eq!(h.0.len(), 1);
+    assert!(h.0[0].pin);
+    assert!(s.restore(&mut h, &Prefs::default()));
+    for (a, b) in h.0.iter().zip(&snapshot.0) {
+        assert!(Arc::ptr_eq(&a.data, &b.data));
+    }
+}

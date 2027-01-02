@@ -8,6 +8,8 @@ impl App {
         self.copied = false;
         KillTimer(w, 18);
         self.selection = Selection::default();
+        self.diag = false;
+        self.transitions = Vec::new();
         self.drag_start = None;
         self.drag_clip = None;
         self.closing = None;

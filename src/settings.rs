@@ -179,21 +179,33 @@ impl App {
     unsafe fn expiry(&mut self, w: HWND) {
         KillTimer(w, 3);
         let age = TIMEOUT[self.p.v[15]] * 60;
-        if age != 0 {
-            let t = now();
-            let old = self.h.0.len();
-            self.h.expire(&self.p, t);
-            if old != self.h.0.len() {
-                self.search.valid = false
+        let t = now();
+        let old = self.h.0.len();
+        let mut next = None;
+        self.h.0.retain(|c| {
+            if c.pin {
+                return true;
             }
-            if let Some(first) = self.h.0.iter().filter(|c| !c.pin).map(|c| c.created).min() {
-                SetTimer(
-                    w,
-                    3,
-                    ((first + age).saturating_sub(t).clamp(1, age) * 1000) as u32,
-                    None,
-                );
+            let limit = if c.private && self.p.expire_private {
+                60
+            } else {
+                age
+            };
+            if limit == 0 {
+                return true;
             }
+            let remaining = c.created.saturating_add(limit).saturating_sub(t);
+            if remaining == 0 {
+                return false;
+            }
+            next = Some(remaining.min(next.unwrap_or(limit)));
+            true
+        });
+        if self.h.0.len() != old {
+            self.search.valid = false;
+        }
+        if let Some(delay) = next {
+            SetTimer(w, 3, (delay * 1000) as u32, None);
         }
         if IsWindowVisible(w) != 0 {
             self.clamp();
@@ -201,6 +213,9 @@ impl App {
     }
     fn settings(&mut self, on: bool) {
         self.selection = Selection::default();
+        self.fly = None;
+        self.diag = false;
+        self.transitions.clear();
         self.settings_open = on;
         self.preview = false;
         if on && self.page == 4 {
@@ -209,10 +224,21 @@ impl App {
         self.status = "";
         self.confirm = false;
         self.ask = None;
+        self.option = None;
         self.pointer.hot = Hit::None;
         self.cursor = if self.page == 4 { 4 } else { 0 };
     }
     unsafe fn change(&mut self, w: HWND, i: usize) {
+        if self.ask != Some(i) && self.ask.is_some() {
+            self.option = None;
+        }
+        if !matches!(i, 0 | 12..=15 | 18 | 31) {
+            self.option = None;
+        }
+        if i == 42 {
+            PostMessageW(w, WM_KEYDOWN, VK_F5 as _, 0);
+            return;
+        }
         if self.job.is_some() && i != 29 {
             return;
         }
@@ -223,15 +249,95 @@ impl App {
                 .tr("Turn off Pin lock first", "Nonaktifkan kunci pin dahulu");
             return;
         }
-        if matches!(i, 10 | 11 | 16 | 17 | 39) && self.ask != Some(i) {
+        if matches!(i, 10 | 11 | 16 | 17 | 39 | 43) && self.ask != Some(i) {
             self.ask = Some(i);
-            self.status = self.p.tr(
-                "Click again to confirm · Esc cancels",
-                "Klik lagi untuk konfirmasi · Esc batal",
-            );
+            self.status = if i == 43 {
+                self.p.tr(
+                    "Clear unpinned history? Click again",
+                    "Hapus riwayat tanpa pin? Klik lagi",
+                )
+            } else {
+                self.p.tr(
+                    "Click again to confirm · Esc cancels",
+                    "Klik lagi untuk konfirmasi · Esc batal",
+                )
+            };
             return;
         }
         let confirmed = self.ask.take() == Some(i);
+        if matches!(i, 0 | 12..=15 | 18 | 31) && self.option.is_none() {
+            let (title, _, _) = rows(self, i);
+            let n = if i == 31 { 2 } else { OPTIONS[i] };
+            let saved = self.p.clone();
+            let mut items = Vec::new();
+            for j in 0..n {
+                if i == 31 {
+                    self.p.indonesian = j == 1;
+                } else {
+                    self.p.v[i] = j
+                }
+                let value = if i == 14 {
+                    format!("{} MiB", SINGLE[j])
+                } else {
+                    rows(self, i).2
+                };
+                items.push((j.to_string(), value));
+            }
+            self.p = saved;
+            let start = if i == 31 {
+                self.p.indonesian as usize
+            } else {
+                self.p.v[i]
+            };
+            self.fly = Some(Flyout {
+                kind: PanelMenu::Option(i),
+                groups: vec![(title, items)],
+                group: 0,
+                top: 0,
+                focus: Some(Pick::Item(start)),
+                pressed: None,
+                confirm: None,
+            });
+            self.hover(w, Hit::None);
+            return;
+        }
+        let chosen = self.option.take();
+        if i == 43 {
+            if self.media_job.is_some() || self.exporting {
+                self.status = self.p.tr("Wait for transfers", "Tunggu transfer selesai");
+                return;
+            }
+            if purge_session().is_none() {
+                self.status = self.p.tr("Cannot clear session", "Gagal menghapus sesi");
+                return;
+            }
+            self.private_session = !self.private_session;
+            self.h.clear_unpinned();
+            self.search.valid = false;
+            self.selection = Selection::default();
+            self.seen = GetClipboardSequenceNumber();
+            self.clamp();
+            return;
+        }
+        if matches!(i, 40 | 41 | 44 | 45) {
+            let mut next = self.p.clone();
+            if i == 44 {
+                next.hide_age = !next.hide_age
+            } else if i == 45 {
+                next.hide_app = !next.hide_app
+            } else if i == 40 {
+                next.clear_lock = !next.clear_lock
+            } else {
+                next.expire_private = !next.expire_private
+            }
+            if persist(&next).is_some() {
+                self.p = next;
+                self.expiry(w)
+            } else {
+                self.status = self.p.tr("Save failed", "Gagal menyimpan")
+            }
+            return;
+        }
         if matches!(i, 31 | 36 | 37 | 38) {
             let mut next = self.p.clone();
             if i == 36 {
@@ -264,7 +370,7 @@ impl App {
         }
         if i < 24 && OPTIONS[i] > 1 {
             let old = self.p.v[i];
-            let mut n = (old + 1) % OPTIONS[i];
+            let mut n = chosen.unwrap_or((old + 1) % OPTIONS[i]);
             if i == 5 {
                 if !shortcut::apply(w, n == 1) {
                     self.status = self
@@ -293,8 +399,8 @@ impl App {
             }
             if i == 0 {
                 UnregisterHotKey(w, 1);
-                while n != old && !hotkey(w, n) {
-                    n = (n + 1) % OPTIONS[i]
+                if n != old && !hotkey(w, n) {
+                    n = old;
                 }
                 if n == old {
                     hotkey(w, old);
@@ -319,8 +425,8 @@ impl App {
                         pins.clone().map(|c| c.data.len()).sum::<usize>() <= SIZES[n] * MB
                     }
                 };
-                while n != old && !allowed(n) {
-                    n = (n + 1) % OPTIONS[i]
+                if !allowed(n) {
+                    n = old;
                 }
                 if n == old {
                     self.status = self.p.tr(
@@ -343,6 +449,7 @@ impl App {
                     _ => false,
                 }
             {
+                self.option = Some(n);
                 self.ask = Some(i);
                 self.status = self.p.tr(
                     "Delete older clips? Click again or Esc",
@@ -445,6 +552,8 @@ impl App {
                 }
                 next.indonesian = self.p.indonesian;
                 next.pin_lock = self.p.pin_lock;
+                next.clear_lock = self.p.clear_lock;
+                next.expire_private = self.p.expire_private;
                 next.remember = self.p.remember;
                 next.v[18] = CENTERED;
                 if persist(&next).is_none() {
@@ -493,16 +602,20 @@ impl App {
                 match k as u16 {
                     VK_ESCAPE if self.ask.is_some() => {
                         self.ask = None;
+                        self.option = None;
                         self.status = ""
                     }
                     VK_ESCAPE => self.settings(false),
                     VK_TAB | VK_RIGHT | VK_LEFT => {
+                        let old = self.page;
                         self.page = (self.page + if k == VK_LEFT as usize { 4 } else { 1 }) % 5;
+                        self.transition(w, Effect::Tabs(true), old as f32, self.page as f32, 150.);
                         if self.page == 4 {
                             self.ram = memory();
                         }
                         self.cursor = if self.page == 4 { 4 } else { 0 };
                         self.ask = None;
+                        self.option = None;
                         self.status = ""
                     }
                     VK_UP | VK_DOWN => {
@@ -513,6 +626,7 @@ impl App {
                                 + if k == VK_UP as usize { len - 1 } else { 1 })
                                 % len;
                         self.ask = None;
+                        self.option = None;
                         self.status = ""
                     }
                     VK_RETURN | VK_SPACE if l & (1 << 30) == 0 => {

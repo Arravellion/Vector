@@ -59,7 +59,7 @@ fn fit_small_display() {
 }
 
 fn animation_frame(seconds: f32, delta: i32) -> (i32, u8) {
-    let remaining = (1.0 - seconds / 0.14).clamp(0., 1.);
+    let remaining = (1.0 - seconds / 0.13).clamp(0., 1.);
     // Critically damped travel, normalized to land exactly at the end.
     let t = 1. - remaining;
     let tail = 9.0 * (-8.0f32).exp();
@@ -86,4 +86,16 @@ fn motion_reaches_exact_target() {
         assert_eq!(prev, (0, 255));
     }
     assert_eq!(shade_between(0, 0x102030, 0.5), 0x081018);
+}
+
+// A reversal starts at the current shade. No frame counter or idle clock.
+fn ease(t: f32) -> f32 {
+    let r = 1. - t.clamp(0., 1.);
+    1. - r * r * r
+}
+#[test]
+fn motion_bounds() {
+    assert_eq!(ease(-1.), 0.);
+    assert_eq!(ease(0.5), 0.875);
+    assert_eq!(ease(1.1), 1.);
 }

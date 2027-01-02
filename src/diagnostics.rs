@@ -1,0 +1,167 @@
+thread_local! {static LISTENING:std::cell::Cell<bool>=const{std::cell::Cell::new(true)};}
+impl App {
+    fn hit_at(&self, x: i32, y: i32) -> Hit {
+        if self.diag && y >= 52 {
+            return (0..4)
+                .map(Hit::Diagnostic)
+                .find(|h| h.area(4).has(x, y))
+                .unwrap_or_default();
+        }
+        self.viewport().hit(x, y)
+    }
+    fn metrics(&self) -> [(&'static str, String); 6] {
+        let t = |en, id| self.p.tr(en, id);
+        [
+            (
+                t("Clipboard listener", "Pemantau clipboard"),
+                if LISTENING.get() {
+                    t("Connected", "Tersambung")
+                } else {
+                    t("Disconnected", "Terputus")
+                }
+                .into(),
+            ),
+            (
+                "Win + V",
+                if self.p.v[5] == 0 {
+                    t("Disabled", "Nonaktif")
+                } else {
+                    shortcut::mode()
+                }
+                .into(),
+            ),
+            (
+                t("History", "Riwayat"),
+                format!("{:02} / {:02}", self.h.0.len(), self.p.count()),
+            ),
+            (
+                t("Clipboard data", "Data clipboard"),
+                format!(
+                    "{:.2} MiB",
+                    self.h.0.iter().map(|c| c.data.len()).sum::<usize>() as f64 / MB as f64
+                ),
+            ),
+            (
+                t("Memory (working set)", "Memori (working set)"),
+                format!("{:.2} MiB", self.ram as f64 / 1024.),
+            ),
+            (
+                "CPU",
+                self.cpu.map_or_else(
+                    || {
+                        if self.cpu_start.is_some() {
+                            "…".into()
+                        } else {
+                            "—".into()
+                        }
+                    },
+                    |n| format!("{n:.2}%"),
+                ),
+            ),
+        ]
+    }
+    fn draw_diag(&self, g: &Canvas) {
+        let t = |en, id| self.p.tr(en, id);
+        g.text(20, 61, 380, 12, SUB, t("SYSTEM STATUS", "STATUS SISTEM"));
+        g.text(20, 220, 380, 12, SUB, t("RESOURCES", "SUMBER DAYA"));
+        for (j, (label, val)) in self.metrics().iter().enumerate() {
+            let y = if j < 4 {
+                83 + j as i32 * 32
+            } else {
+                242 + (j as i32 - 4) * 32
+            };
+            g.rounded(Area(16, y, 384, 31), 4, ACTIVE);
+            g.text(25, y + 5, 208, 14, WHITE, label);
+            g.right(
+                389,
+                y + 5,
+                if j == 0 && LISTENING.get() {
+                    0x65c98a
+                } else {
+                    WHITE
+                },
+                val,
+            );
+        }
+        for (i, label) in [
+            t("Refresh", "Ukur ulang"),
+            t("Copy diagnostics", "Salin diagnostik"),
+            t("Reconnect", "Sambung ulang"),
+            t("Release cache", "Lepas cache"),
+        ]
+        .iter()
+        .enumerate()
+        {
+            let h = Hit::Diagnostic(i);
+            g.rounded(h.area(4), 6, shade_between(ACTIVE, 0x393f46, self.heat(h)));
+            g.center(h.area(4), 14, WHITE, label);
+        }
+        g.rect(0, FOOT, WIDTH, HEIGHT - FOOT, INK);
+        g.center(
+            Area(8, FOOT, 400, 40),
+            13,
+            SUB,
+            if !self.status.is_empty() {
+                self.status
+            } else {
+                t(
+                    "F5  Refresh     F6  Reconnect     Esc  Back",
+                    "F5  Ukur     F6  Sambung     Esc  Kembali",
+                )
+            },
+        );
+    }
+    unsafe fn diagnostic_action(&mut self, w: HWND, i: usize) {
+        match i {
+            0 => {
+                PostMessageW(w, WM_KEYDOWN, VK_F5 as _, 0);
+            }
+            1 => {
+                let mut s = format!("VECTOR v{}", env!("CARGO_PKG_VERSION"));
+                for (label, value) in self.metrics() {
+                    s.push_str(&format!("\r\n{label}: {value}"));
+                }
+                s.push_str("\r\n");
+                s.push_str(shortcut::diagnostic(false));
+                self.status = if Clip::new(
+                    13,
+                    wide(&s).into_iter().flat_map(u16::to_le_bytes).collect(),
+                )
+                .is_some_and(|c| write(w, &c))
+                {
+                    self.own = GetClipboardSequenceNumber();
+                    self.p.tr("Copied", "Disalin")
+                } else {
+                    self.p.tr("Copy failed", "Gagal menyalin")
+                };
+            }
+            2 => {
+                if !LISTENING.get() {
+                    LISTENER_RETRIES.set(3);
+                    reconnect_listener(w);
+                }
+                PostMessageW(w, RECONNECT, 0, 0);
+            }
+            _ => {
+                self.file_details = Vec::new();
+                release_surface();
+                self.status = self
+                    .p
+                    .tr("Preview cache released", "Cache pratinjau dilepas");
+            }
+        }
+    }
+}
+#[test]
+fn diagnostics_routes_never_activate_hidden_settings() {
+    let mut a = App::default();
+    a.settings(true);
+    a.page = 4;
+    a.diag = true;
+    assert_eq!(a.hit_at(93, 170), Hit::None);
+    assert_eq!(a.hit_at(120, 330), Hit::Diagnostic(0));
+    assert_eq!(a.hit_at(280, 380), Hit::Diagnostic(3));
+    assert_eq!(a.hit_at(300, 20), Hit::Back);
+    a.settings(false);
+    assert!(!a.diag);
+}

@@ -219,6 +219,10 @@ impl App {
         }
         let auto = auto_enabled();
         if !manual {
+            if auto && IsWindowVisible(w) != 0 {
+                SetTimer(w, 10, 60000, None);
+                return;
+            }
             if !auto {
                 return;
             }

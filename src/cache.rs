@@ -22,7 +22,10 @@ impl SearchCache {
             self.result.clear();
             self.result.extend(0..h.0.len());
         }
-        let today = if folded.contains("#today") || folded.contains("#yesterday") {
+        let today = if folded.contains("#today")
+            || folded.contains("#yesterday")
+            || folded.contains("#week")
+        {
             local_day(now())
         } else {
             0
@@ -47,6 +50,25 @@ impl SearchCache {
                 "#pin" => c.pin,
                 "#today" => local_day(c.created) == today,
                 "#yesterday" => local_day(c.created) == today - 1,
+                "#week" => {
+                    (today - (today + 3).rem_euclid(7)..=today).contains(&local_day(c.created))
+                }
+                "#large" => c.format != FILES && c.data.len() >= MB,
+                "#duplicate" => c.copies > 1,
+                _ if q.starts_with("app:") && q.len() > 4 => c
+                    .source
+                    .as_ref()
+                    .is_some_and(|s| s.to_lowercase().replace(' ', "_").contains(&q[4..])),
+                _ if q.starts_with("ext:") && q.len() > 4 => c.paths().is_some_and(|paths| {
+                    paths.iter().any(|path| {
+                        std::path::Path::new(path)
+                            .extension()
+                            .is_some_and(|e| e.eq_ignore_ascii_case(&q[4..]))
+                    })
+                }),
+                _ if q.starts_with("size:") => {
+                    c.format != FILES && size_filter(c.data.len(), &q[5..])
+                }
                 "#work" => c.collection == 1,
                 "#personal" => c.collection == 2,
                 _ if q.starts_with("+=") => c.custom.as_deref() == Some(&q[2..]),
@@ -470,4 +492,69 @@ fn fuzzy_mode_and_masked_results() {
     cache.valid = false;
     cache.refresh(&h, &q, false, true);
     assert!(cache.result.is_empty());
+}
+
+fn size_filter(n: usize, q: &str) -> bool {
+    let (op, part) = match q.as_bytes().first() {
+        Some(b'>' | b'<' | b'=') => (q.as_bytes()[0], &q[1..]),
+        _ => (b'=', q),
+    };
+    let (digits, mult) = if let Some(s) = part.strip_suffix("mb") {
+        (s, MB)
+    } else if let Some(s) = part.strip_suffix("kb") {
+        (s, 1024)
+    } else {
+        (part.trim_end_matches('b'), 1)
+    };
+    let Some(size) = digits
+        .parse::<usize>()
+        .ok()
+        .and_then(|v| v.checked_mul(mult))
+    else {
+        return false;
+    };
+    match op {
+        b'>' => n > size,
+        b'<' => n < size,
+        _ => n == size,
+    }
+}
+#[test]
+fn advanced_tokens() {
+    let mut h = History::default();
+    let mut c = Clip::new(13, vec![65, 0, 0, 0]).unwrap();
+    c.source = Some("Chrome".into());
+    h.add(c.clone());
+    h.add(c);
+    h.add(file_clip(&[r"C:\Users\test\A.PDF".into()]).unwrap());
+    let mut s = SearchCache::default();
+    for (q, n) in [
+        ("#duplicate app:chrome", 1),
+        ("#week", 2),
+        ("ext:pdf", 1),
+        ("size:<5b", 1),
+        ("size:>1mb", 0),
+        ("size:>bad", 0),
+        ("#large", 0),
+    ] {
+        s.refresh(&h, &q.encode_utf16().collect::<Vec<_>>(), false, true);
+        assert_eq!(s.result.len(), n, "{q}");
+    }
+    assert!(!size_filter(33, "<18446744073709551615mb"));
+}
+
+fn markdown(text: &str) -> String {
+    if is_link(text) && !text.contains(['\r', '\n', '<', '>']) {
+        format!("<{text}>")
+    } else {
+        text.lines()
+            .map(|s| format!("> {s}"))
+            .collect::<Vec<_>>()
+            .join("\r\n")
+    }
+}
+#[test]
+fn markdown_multiline() {
+    assert_eq!(markdown("a\nb"), "> a\r\n> b");
+    assert_eq!(markdown("https://example.com"), "<https://example.com>");
 }

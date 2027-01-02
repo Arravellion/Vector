@@ -14,14 +14,32 @@ static WCHAR **arg;
 static HICON logo;
 static BOOL repair,winShortcut;
 static HANDLE worker;
-static BOOL keyboard;
+static BOOL keyboard,motion;
+static int progress,heat[7],from[7];
+static ULONGLONG started;
+static COLORREF blend(COLORREF a,COLORREF b,int n){
+    return RGB((GetRValue(a)*(256-n)+GetRValue(b)*n)/256,
+        (GetGValue(a)*(256-n)+GetGValue(b)*n)/256,
+        (GetBValue(a)*(256-n)+GetBValue(b)*n)/256);
+}
+static void moveHover(HWND w,int next){
+    if(next==hover)return;
+    hover=next;started=GetTickCount64();
+    for(int i=0;i<7;i++)from[i]=heat[i];
+    if(!motion||!SetTimer(w,1,16,NULL)){
+        for(int i=0;i<7;i++)heat[i]=i==hover?256:0;
+    }
+}
 #define T(en,id) (lang ? L##id : L##en)
+#ifndef VECTOR_KIB
+#define VECTOR_KIB 0
+#endif
 #define BG RGB(20,22,25)
 #define CARD RGB(32,35,40)
 #define INK RGB(11,12,14)
 #define LINE RGB(56,61,68)
-#define FG RGB(232,237,242)
-#define DIM RGB(174,183,194)
+#define FG RGB(240,242,245)
+#define DIM RGB(161,169,181)
 #define ACCENT RGB(255,119,51)
 static int px(int n){return MulDiv(n,dpi,96);}
 static RECT rect(int x,int y,int w,int h){
@@ -109,14 +127,19 @@ static void render(HWND w){
     LPCWSTR labels[]={
         T("Open with Win + V","Buka dengan Win + V"),
         T("Start at sign-in","Jalankan saat masuk Windows"),
-        T("Create a desktop shortcut","Buat pintasan desktop"),
+        T("Desktop shortcut","Buat pintasan desktop"),
         T("Automatic updates","Pembaruan otomatis"),
         T("English  /  ID","EN  /  Indonesia"),T("Cancel","Batal"),
         repair?T("Repair","Perbaiki"):
         *arg[2]?T("Update","Perbarui"):T("Install","Pasang")};
     LPCWSTR foot=T("Current user only","Hanya akun ini");
+    WCHAR sizeLabel[80];
+    if(stage==OPTIONS&&!removeMode&&VECTOR_KIB>0){
+        swprintf(sizeLabel,80,L"%ls   /   %d KiB",foot,VECTOR_KIB);
+        foot=sizeLabel;
+    }
     if(!removeMode&&!repair&&*arg[2]&&stage==OPTIONS){
-        text(d,rect(28,85,504,22),T("Fixed panel size, new filters and faster paste","Ukuran panel tetap, filter baru dan tempel cepat"),13,500,DIM,0);
+        text(d,rect(28,85,504,22),T("New clipboard layout, search filters and diagnostics","Tampilan baru, filter pencarian dan diagnostik"),13,500,DIM,0);
     }
     if(removeMode){
         labels[0]=T("Delete history, favorites, backups, settings and cache","Hapus riwayat, favorit, cadangan, pengaturan dan cache");
@@ -125,7 +148,9 @@ static void render(HWND w){
     }else if(stage==BUSY){
         text(d,rect(28,136,500,34),T("Installing files and applying preferences...","Memasang berkas dan menerapkan pengaturan..."),16,500,FG,0);
         fill(d,rect(28,196,504,4),LINE);
-        fill(d,rect(28,196,326,4),ACCENT);
+        fill(d,rect(28,196,126*(progress+1),4),ACCENT);
+        LPCWSTR steps[]={T("Preparing","Menyiapkan"),T("Copying files","Menyalin berkas"),T("Verifying installation","Memeriksa pemasangan"),T("Saving preferences","Menyimpan pengaturan")};
+        text(d,rect(28,211,504,25),steps[progress],14,400,DIM,0);
     }else if(stage==DONE){
         labels[0]=T("Launch VECTOR","Buka VECTOR");
         labels[6]=T("Finish","Selesai");
@@ -140,21 +165,21 @@ static void render(HWND w){
     LPCWSTR icons[]={L"\xE765",L"\xE7E8",L"\xE7F4",L"\xE895"};
     for(int i=0;i<7;i++){
         if(!visible(i))continue;
-        RECT r=area(i);BOOL hot=hover==i;
+        RECT r=area(i);COLORREF row=pressed==i?RGB(55,61,68):blend(CARD,RGB(48,54,60),heat[i]);
         if(i<4){
             int y=108+41*i;
-            card(d,r,hot?RGB(41,45,51):CARD,10);
+            card(d,r,row,10);
             if(!removeMode) text(d,rect(38,y,32,39),stage==DONE?L"\xE768":icons[i],17,400,FG,DT_CENTER);
             text(d,rect(removeMode?42:80,y,removeMode?430:395,39),labels[i],removeMode?13:15,500,FG,0);
             BOOL on=(flags&(1<<i))!=0;
-            toggle(d,y,on,hot?RGB(41,45,51):CARD);
+            toggle(d,y,on,row);
         }else if(i==4){
-            if(hot)card(d,r,CARD,9);
+            if(heat[i])card(d,r,blend(INK,CARD,heat[i]),9);
             text(d,rect(440,24,32,30),L"ID",14,650,lang?ACCENT:DIM,DT_CENTER);
             text(d,rect(472,24,12,30),L"/",14,400,DIM,DT_CENTER);
             text(d,rect(484,24,32,30),L"EN",14,650,lang?DIM:ACCENT,DT_CENTER);
         }else{
-            COLORREF c=i==6?(hot?RGB(255,149,85):ACCENT):(hot?LINE:CARD);
+            COLORREF c=i==6?blend(ACCENT,RGB(255,149,85),heat[i]):blend(CARD,LINE,heat[i]);
             card(d,r,pressed==i?DIM:c,11);
             text(d,r,labels[i],i==4?13:15,600,i==6?BG:FG,DT_CENTER);
         }
@@ -162,7 +187,7 @@ static void render(HWND w){
     }
     fill(d,rect(0,286,560,1),LINE);
     text(d,rect(28,303,24,37),L"\xE77B",16,400,DIM,0);
-    text(d,rect(57,303,215,37),foot,14,400,DIM,0);
+    text(d,rect(57,303,225,37),foot,13,400,DIM,0);
     BitBlt(screen,0,0,client.right,client.bottom,d,0,0,SRCCOPY);
     SelectObject(d,old);DeleteObject(bm);DeleteDC(d);EndPaint(w,&ps);
 }
@@ -198,7 +223,7 @@ static void run(HWND w,int i){
         if(swprintf(cmd,4096,L"\"%ls\" /S /RELAYUI=%d",arg[1],32+flags+(lang?16:0))<0)return;
         STARTUPINFOW si={0};si.cb=sizeof(si);PROCESS_INFORMATION pi={0};
         if(CreateProcessW(arg[1],cmd,NULL,NULL,FALSE,0,NULL,NULL,&si,&pi)){
-            worker=pi.hProcess;CloseHandle(pi.hThread);stage=BUSY;
+            worker=pi.hProcess;CloseHandle(pi.hThread);stage=BUSY;progress=0;moveHover(w,-1);
             EnableMenuItem(GetSystemMenu(w,FALSE),SC_CLOSE,MF_BYCOMMAND|MF_GRAYED);
         }else stage=FAILED;
     }
@@ -228,8 +253,22 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM k,LPARAM l){
         TRACKMOUSEEVENT t={sizeof(t),TME_LEAVE,w,0};TrackMouseEvent(&t);
         int h=hit(l);SetCursor(LoadCursorW(NULL,h>=0?IDC_HAND:IDC_ARROW));
         if(hover==h)return 0;
-        hover=h;break;}
-    case WM_MOUSELEAVE:hover=-1;break;
+        moveHover(w,h);break;}
+    case WM_MOUSELEAVE:moveHover(w,-1);break;
+    case WM_TIMER:{
+        if(k!=1)return 0;
+        ULONGLONG elapsed=GetTickCount64()-started;
+        for(int i=0;i<7;i++){
+            int duration=hover==i?100:120;
+            int remain=elapsed>=(ULONGLONG)duration?0:256-(int)elapsed*256/duration;
+            int dest=hover==i?256:0;
+            heat[i]=dest+(from[i]-dest)*remain*remain*remain/16777216;
+        }
+        if(elapsed>=120)KillTimer(w,1);
+        break;}
+    case WM_APP+37:
+        if(stage==BUSY&&k>=1&&k<=3)progress=(int)k;
+        break;
     case WM_LBUTTONDOWN:keyboard=FALSE;pressed=hit(l);SetCapture(w);break;
     case WM_LBUTTONUP:{int h=pressed;pressed=-1;ReleaseCapture();if(h>=0&&h==hit(l))run(w,h);break;}
     case WM_CAPTURECHANGED:pressed=-1;break;
@@ -257,6 +296,7 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE prev,PWSTR command,int show){
     int n;arg=CommandLineToArgvW(GetCommandLineW(),&n);if(n!=7)return 1;
     removeMode=_wtoi(arg[5]);int preset=_wtoi(arg[4]);lang=(preset&16)!=0;flags=removeMode?0:preset&15;
     repair=!removeMode && !lstrcmpW(arg[2],arg[3]);
+    SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&motion,0);
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     dpi=GetDpiForSystem();
     logo=(HICON)LoadImageW(inst,MAKEINTRESOURCEW(101),IMAGE_ICON,px(42),px(42),LR_DEFAULTCOLOR);
@@ -272,7 +312,7 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE prev,PWSTR command,int show){
             DWORD code=1;GetExitCodeProcess(worker,&code);CloseHandle(worker);worker=NULL;
             stage=code?FAILED:DONE;if(!code){winShortcut=(flags&1)!=0;flags=1;}
             EnableMenuItem(GetSystemMenu(w,FALSE),SC_CLOSE,MF_BYCOMMAND|MF_ENABLED);
-            focus=6;hover=-1;InvalidateRect(w,NULL,FALSE);
+            focus=6;moveHover(w,-1);InvalidateRect(w,NULL,FALSE);
         }
         while(PeekMessageW(&msg,NULL,0,0,PM_REMOVE)){
             if(msg.message==WM_QUIT)return (int)msg.wParam;

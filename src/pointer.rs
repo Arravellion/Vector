@@ -50,23 +50,22 @@ impl App {
             };
             InvalidateRect(w, &r, 0);
             self.redraw_hit(w, self.pointer.hot);
-            KillTimer(w, 6);
-            self.hover_start = if !matches!(h, Hit::Search | Hit::Drag)
-                && h.clickable()
-                && self.animate
-                && self.p.v[23] == 0
-                && SetTimer(w, 6, 16, None) != 0
-            {
-                Some(std::time::Instant::now())
-            } else {
-                None
-            };
+            let old = self.pointer.hot;
+            if old.clickable() {
+                self.transition(w, Effect::Hover(old), 1., 0., 120.);
+            }
+            if h.clickable() {
+                self.transition(w, Effect::Hover(h), 0., 1., 100.);
+            }
             if self.hint {
                 InvalidateRect(w, nil(), 0);
             }
             self.hint = false;
             KillTimer(w, 7);
-            if h.clickable() && !matches!(h, Hit::Paste(_) | Hit::Search) {
+            if !self.diag
+                && h.clickable()
+                && !matches!(h, Hit::Paste(_) | Hit::Search | Hit::Diagnostic(_))
+            {
                 SetTimer(w, 7, 480, None);
             }
             self.pointer.hot = h;
@@ -127,7 +126,7 @@ impl App {
                 self.redraw_hit(w, Hit::Setting(self.cursor));
             }
         }
-        let h = self.viewport().hit(x, y);
+        let h = self.hit_at(x, y);
         if m == WM_MOUSEMOVE && !self.pointer.tracking {
             let mut t = TRACKMOUSEEVENT {
                 cbSize: size_of::<TRACKMOUSEEVENT>() as _,
@@ -168,6 +167,18 @@ impl App {
             if let Hit::Paste(row) = h {
                 if let Some(&i) = self.list().get(self.top + row) {
                     let c = &self.h.0[i];
+                    if down(VK_SHIFT) {
+                        for n in self.pos.min(self.top + row)..=self.pos.max(self.top + row) {
+                            if let Some(&idx) = self.list().get(n) {
+                                let clip = &self.h.0[idx];
+                                if !self.selection.selected(clip) {
+                                    self.selection.toggle(clip)
+                                }
+                            }
+                        }
+                        InvalidateRect(w, nil(), 0);
+                        return;
+                    }
                     if down(VK_CONTROL) || !self.selection.keys.is_empty() {
                         self.selection.toggle(c);
                         self.pos = self.top + row;
@@ -202,7 +213,8 @@ impl App {
             Hit::Pause => self.act(w, 6),
             Hit::Close => self.act(w, 8),
             Hit::Settings => self.settings(true),
-            Hit::Back => self.settings(false),
+            Hit::Diagnostic(i) => self.diagnostic_action(w, i),
+            Hit::Back => self.settings(self.diag),
             Hit::ResetQuery => {
                 self.query.clear();
                 self.pos = 0;
@@ -210,23 +222,46 @@ impl App {
             }
             Hit::History | Hit::Pinned => {
                 if (clicked == Hit::Pinned) != self.only {
+                    self.transition(
+                        w,
+                        Effect::Tabs(false),
+                        self.only as u8 as f32,
+                        (!self.only) as u8 as f32,
+                        150.,
+                    );
                     self.act(w, 7)
                 }
             }
             Hit::Clear if !self.selection.keys.is_empty() => self.remove_selection(w, None),
             Hit::Clear => self.act(w, 4),
             Hit::Tab(i) => {
+                self.transition(w, Effect::Tabs(true), self.page as f32, i as f32, 150.);
                 self.page = i;
                 if i == 4 {
                     self.ram = memory();
                 }
                 self.cursor = if i == 4 { 4 } else { 0 };
                 self.ask = None;
+                self.option = None;
                 self.status = "";
             }
             Hit::Setting(i) => {
                 self.cursor = i;
-                self.change(w, menu_items(self.page)[i])
+                if let Some(&id) = menu_items(self.page).get(i) {
+                    let before = rows(self, id).2;
+                    self.change(w, id);
+                    let after = rows(self, id).2;
+                    if before != after {
+                        let on = after == self.p.tr("On", "Aktif");
+                        self.transition(
+                            w,
+                            Effect::Switch(self.page, i),
+                            (!on) as u8 as f32,
+                            on as u8 as f32,
+                            140.,
+                        );
+                    }
+                }
             }
             Hit::Pin(i) | Hit::Delete(i) | Hit::Paste(i) => {
                 self.pos = self.top + i;
@@ -242,6 +277,105 @@ impl App {
             _ => {}
         }
         self.pointer.after_click(x, y);
+        if self.fly.is_none()
+            && self.hit_at(x, y) == clicked
+            && matches!(
+                clicked,
+                Hit::Setting(_)
+                    | Hit::Diagnostic(_)
+                    | Hit::Pause
+                    | Hit::Tab(_)
+                    | Hit::Pinned
+                    | Hit::History
+            )
+        {
+            self.pointer.hot = clicked;
+        }
         InvalidateRect(w, nil(), 0);
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Effect {
+    Hover(Hit),
+    Menu(Pick),
+    Switch(usize, usize),
+    Tabs(bool),
+}
+struct Tween {
+    effect: Effect,
+    start: std::time::Instant,
+    duration: f32,
+    from: f32,
+    to: f32,
+}
+impl Tween {
+    fn value(&self) -> f32 {
+        self.from + (self.to - self.from) * ease(self.start.elapsed().as_secs_f32() / self.duration)
+    }
+}
+impl App {
+    fn level(&self, key: Effect, default: f32) -> f32 {
+        self.transitions
+            .iter()
+            .find(|t| t.effect == key)
+            .map_or(default, Tween::value)
+    }
+    fn heat(&self, h: Hit) -> f32 {
+        self.level(Effect::Hover(h), (self.pointer.hot == h) as u8 as f32)
+    }
+    unsafe fn transition(&mut self, w: HWND, key: Effect, from: f32, to: f32, ms: f32) {
+        let old = self.level(key, from);
+        self.transitions.retain(|t| t.effect != key);
+        if !self.animate || self.p.v[23] != 0 || MOVING.get().is_some() || old == to {
+            return;
+        }
+        if self.transitions.is_empty() && SetTimer(w, 6, 15, None) == 0 {
+            return;
+        }
+        self.transitions.push(Tween {
+            effect: key,
+            start: std::time::Instant::now(),
+            duration: ms / 1000.,
+            from: old,
+            to,
+        });
+    }
+    unsafe fn tick_ui(&mut self, w: HWND) {
+        let mut menu = false;
+        for t in &self.transitions {
+            match t.effect {
+                Effect::Hover(h) => self.redraw_hit(w, h),
+                Effect::Switch(page, j) if page == self.page => self.redraw_hit(w, Hit::Setting(j)),
+                Effect::Tabs(settings) => {
+                    let d = client_scale(w);
+                    let y = if settings { 93 } else { 132 };
+                    let r = RECT {
+                        left: 0,
+                        right: px(WIDTH, d),
+                        top: px(y, d),
+                        bottom: px(y + 3, d),
+                    };
+                    InvalidateRect(w, &r, 0);
+                }
+                Effect::Menu(_) => menu = true,
+                _ => {}
+            }
+        }
+        if menu && self.fly.is_some() {
+            let d = client_scale(w);
+            let r = RECT {
+                left: px(16, d),
+                right: px(400, d),
+                top: px(139, d),
+                bottom: px(FOOT, d),
+            };
+            InvalidateRect(w, &r, 0);
+        }
+        self.transitions
+            .retain(|t| t.start.elapsed().as_secs_f32() < t.duration);
+        if self.transitions.is_empty() {
+            KillTimer(w, 6);
+        }
     }
 }

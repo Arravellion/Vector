@@ -37,6 +37,7 @@ struct Clip {
     custom: Option<Arc<str>>,
     created: u64,
     private: bool,
+    copies: u32,
     source: Option<Arc<str>>,
 }
 fn dib(b: &[u8]) -> Option<(i32, i32)> {
@@ -91,6 +92,7 @@ impl Clip {
             format,
             data: Arc::new(Payload::new(data)),
             source: None,
+            copies: 1,
             collection: 0,
             custom: None,
             private: format == 13 && sensitive(&label),
@@ -145,6 +147,7 @@ impl History {
         }
         if let Some(i) = duplicate {
             let old = self.0.remove(i);
+            clip.copies = old.copies.saturating_add(1);
             clip.pin = old.pin;
             clip.collection = old.collection;
             clip.custom = old.custom;

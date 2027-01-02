@@ -70,6 +70,10 @@ impl App {
                 "Gagal · Cek file dan batas data",
             )
         }
+        if std::mem::take(&mut self.drop_after_io) {
+            self.h.clear_unpinned();
+            self.search.valid = false;
+        }
         self.clamp();
         let queued = std::mem::take(&mut self.inbox.0);
         self.receive(w, queued.into_iter());

@@ -214,6 +214,7 @@ use windows_sys::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWI
 thread_local! {
     static WATCH:Cell<HWINEVENTHOOK>=const{Cell::new(nil())};
     static WINDOW:Cell<HWND>=const{Cell::new(nil())};
+    static LAST_FOREGROUND:Cell<HWND>=const{Cell::new(nil())};
     static MANAGER:Cell<HWND>=const{Cell::new(nil())};
 }
 const REFRESH: u32 = WM_APP + 21;
@@ -247,11 +248,17 @@ unsafe extern "system" fn foreground(
     // Opening our overlay is not a change of target. Keep the physical
     // key state until release, even when the manager remains underneath.
     if hw == WINDOW.get() {
+        LAST_FOREGROUND.set(nil());
+        return;
+    }
+    // Only probe a new foreground window once, even when it publishes
+    // multiple foreground notifications during initialization.
+    if LAST_FOREGROUND.replace(hw) == hw {
         return;
     }
     let manager = is_manager(hw);
     let target = if manager { hw } else { nil() };
-    if MANAGER.replace(target) != target {
+    if MANAGER.replace(target) != target || manager {
         PostMessageW(WINDOW.get(), ROUTE_CHANGED, manager as usize, 0);
     }
 }
@@ -290,6 +297,7 @@ pub(super) unsafe fn is_manager(hw: HWND) -> bool {
 }
 unsafe fn monitor(w: HWND, enable: bool) {
     if !enable {
+        LAST_FOREGROUND.set(nil());
         WINDOW.set(nil());
         let h = WATCH.replace(nil());
         if !h.is_null() {
